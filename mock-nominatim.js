@@ -13,6 +13,11 @@ const DB = [
   hit(/ulica 5, zagreb/i, 45.8123, 15.9800, { address:{ house_number:'5', road:'Ulica', city:'Zagreb', country_code:'hr' } }),
   hit(/prešernova 5/i, 46.5547, 15.6459, { address:{ house_number:'5', road:'Prešernova ulica', city:'Maribor', country_code:'si' } }),     // ista ulica v drugem kraju
   hit(/selice 3/i, 45.8300, 15.5600, { address:{ house_number:'3', village:'Selice', country_code:'si' } }),
+  hit(/splošna bolnišnica novo mesto/i, 45.8041, 15.1693, { category:'amenity', type:'hospital', place_rank:30, address:{ road:'Šmihelska cesta', city:'Novo mesto', country_code:'si' } }),     // izmišljena točka: nekaj sto metrov od vgrajene
+  hit(/grablovičeva ulica 46/i, 46.0553, 14.5187, { address:{ house_number:'46', road:'Grablovičeva ulica', city:'Ljubljana', country_code:'si' } }),
+  hit(/zaloška cesta 7/i, 46.0540, 14.5239, { category:'highway', type:'residential', place_rank:26, address:{ road:'Zaloška cesta', city:'Ljubljana', country_code:'si' } }),     // samo ulica: sprejeto z opozorilom
+  hit(/splošna bolnišnica celje/i, 46.2400, 15.2650, { category:'place', type:'city', place_rank:16, address:{ city:'Celje', country_code:'si' } }),   // samo središče kraja: zavrženo
+  hit(/splošna bolnišnica trbovlje/i, 45.5, 13.5, { category:'amenity', type:'hospital', place_rank:30, address:{ city:'Drugje', country_code:'si' } }),    // predaleč od znane točke: zavrženo
   hit(/zdravstveni dom brežice/i, 45.9057, 15.5894, { category:'amenity', type:'clinic', place_rank:30, address:{ road:'Cesta prvih borcev', town:'Brežice', country_code:'si' } })
 ];
 function createNominatimMock(opts = {}){

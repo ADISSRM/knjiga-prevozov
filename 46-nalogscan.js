@@ -357,26 +357,26 @@ const NSCAN = (() => {
   const stageLabel = st => STAGE_LABEL[st] || String(st || 'delam');
   let SES = null;
   function makeSession(cfg){
-    const fr = document.createElement('iframe'); let dead = false, deadErr = null, ready = false, readyRes, cur = null, silence = 0, hard = 0, idle = 0;
+    const fr = document.createElement('iframe'); let dead = false, deadErr = null, ready = false, readyRes, cur = null, silence = 0, hard = 0, idle = 0, lastStage = '';
     const readyP = new Promise(res => { readyRes = res; });
     fr.setAttribute('sandbox', 'allow-scripts'); fr.setAttribute('aria-hidden', 'true'); fr.tabIndex = -1; fr.style.cssText = 'position:fixed;width:1px;height:1px;left:-9px;top:-9px;border:0;opacity:0';
     const clear = () => { clearTimeout(silence); clearTimeout(hard); };
     const finish = (fn, v) => { if (!cur) return; const c = cur; cur = null; clear(); fn === 'ok' ? c.resolve(v) : c.reject(v); };
     const post = m => fr.contentWindow && fr.contentWindow.postMessage(m, '*');
     const destroy = err => { if (dead) return; dead = true; deadErr = err || null; clearTimeout(idle); clear(); try { post({ type:'close' }); } catch (e) { /* nič */ } window.removeEventListener('message', onMsg); fr.remove(); if (SES === api) SES = null; if (cur) finish('err', err || new Error('Razpoznava je bila prekinjena.')); };
-    const arm = () => { clearTimeout(silence); silence = setTimeout(() => destroy(new Error(`Razpoznava se je ustavila (${Math.round(OCR_T.silence / 1000)} s brez napredka). Najpogostejši vzrok je prekinjena ali počasna internetna povezava do cdn.jsdelivr.net. Poskusi znova ali preveri povezavo.`)), OCR_T.silence); };
+    const arm = () => { clearTimeout(silence); silence = setTimeout(() => destroy(Object.assign(new Error(`Razpoznava se je ustavila (${Math.round(OCR_T.silence / 1000)} s brez napredka). Najpogostejši vzrok je prekinjena ali počasna internetna povezava do cdn.jsdelivr.net. Poskusi znova ali preveri povezavo.`), { stage:lastStage })), OCR_T.silence); };
     const bump = () => { clearTimeout(idle); if (!dead) idle = setTimeout(() => destroy(), OCR_T.idle); };
     const onMsg = e => {
       if (e.source !== fr.contentWindow) return;
       const m = e.data || {};
       if (m.type === 'ready'){ ready = true; readyRes(); }
-      else if (m.type === 'progress'){ if (cur){ arm(); cur.listeners.forEach(f => { try { f(m); } catch (e) { /* prikaz ne sme ustaviti razpoznave */ } }); } }
+      else if (m.type === 'progress'){ if (m.stage) lastStage = String(m.stage); if (cur){ arm(); cur.listeners.forEach(f => { try { f(m); } catch (e) { /* prikaz ne sme ustaviti razpoznave */ } }); } }
       else if (m.type === 'warmed'){ if (cur && cur.kind === 'warm') finish('ok'); }
       else if (m.type === 'done'){ if (cur && cur.kind === 'run') finish('ok', cur.words ? { text:S_(m.text), words:Array.isArray(m.words) ? m.words : [], tsv:S_(m.tsv) } : S_(m.text)); }
-      else if (m.type === 'error'){ if (cur) finish('err', new Error(S_(m.msg) || 'Razpoznava besedila ni uspela.')); }
+      else if (m.type === 'error'){ if (cur) finish('err', Object.assign(new Error(S_(m.msg) || 'Razpoznava besedila ni uspela.'), { stage:lastStage })); }
     };
     window.addEventListener('message', onMsg);
-    fr.onerror = () => destroy(new Error('Okvir za razpoznavo besedila se ni naložil.'));
+    fr.onerror = () => destroy(Object.assign(new Error('Okvir za razpoznavo besedila se ni naložil.'), { stage:'okvir' }));
     fr.src = (cfg.frame || 'ocr/ocr.html'); document.body.appendChild(fr);
     const cfgMsg = () => ({ lib:abs(cfg.lib), lang:cfg.lang || 'slv', langPath:abs(cfg.langPath), workerPath:abs(cfg.workerPath), corePath:abs(cfg.corePath) });
     /* ena zahteva naenkrat; čakajoče zahteve ostanejo v vrsti */

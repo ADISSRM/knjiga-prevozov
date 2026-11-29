@@ -287,7 +287,7 @@ function renderBScan(host, m){
     <div class="modal-head"><h3 id="mTitle">Skeniraj stran knjige</h3><button type="button" class="icon-btn" data-act="closeModal" aria-label="Zapri">${IC.x}</button></div><div class="stack" style="gap:12px">${body}</div></div>`;
 }
 const bsWarmText = m => m.warm === 'ok' ? '✔ Razpoznava je pripravljena: strani se berejo brez novega prenosa.'
-  : m.warm === 'busy' ? 'Razpoznava se pripravlja v ozadju' + (m.warmP ? ' (' + BSCAN.stageLabel(m.warmP) + ')' : '') + '. Fotografijo lahko izbereš že zdaj.'
+  : m.warm === 'busy' ? 'Razpoznava se pripravlja v ozadju' + (m.warmP ? ' (' + NSCAN.stageLabel(m.warmP) + ')' : '') + '. Fotografijo lahko izbereš že zdaj.'
   : m.warm === 'err' ? '⚠ Razpoznave ni bilo mogoče pripraviti vnaprej: ' + (m.warmMsg || 'neznana napaka') + ' Ob izbiri fotografije poskusim znova.' : '';
 function bsPaintWarm(m){
   if (UI.modal !== m) return; const el = document.querySelector('[data-role=bswarm]'); if (!el) return;

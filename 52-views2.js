@@ -346,6 +346,7 @@ function renderModal(){
   const host = $('#modal'), m = UI.modal;
   if (!m){ host.hidden = true; host.innerHTML = ''; delete host.dataset.pk; return; }
   if (m.type === 'pick'){ renderPick(host, m); return; }
+  if (m.type === 'review'){ renderReview(host, m); return; }
   if (m.type === 'nscan'){ renderScan(host, m); return; }
   if (m.type === 'nprint'){ renderNPrint(host, m); return; }
   if (m.type === 'bprint'){ renderBPrint(host, m); return; }

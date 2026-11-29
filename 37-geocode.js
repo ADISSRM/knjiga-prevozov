@@ -176,11 +176,94 @@ const GEOC = (() => {
     } catch(e){ setStatus('error', e.message); return { ok:false, ms:Date.now() - t0, msg:e.message, code:e.code }; }
   }
 
+  /* Točka ustanove ali klinike: iskanje po imenu ali naslovu SAMO v bližini znane točke (maxKm), da isto ime drugje ne zavede.
+     Vrne { lat, lon, prec, disp } (prec: hisna | ulica) ali null, če OSM nima dovolj natančnega zadetka (središče naselja ni dovolj). */
+  async function placeSearch(q, near, maxKm){
+    const dLat = maxKm / 111, dLon = maxKm / (111 * Math.max(0.2, Math.cos(near.lat * Math.PI / 180)));
+    const list = await queue(() => http(searchPath(q, { cc:'si,hr', box:[near.lon - dLon, near.lat + dLat, near.lon + dLon, near.lat - dLat] })));
+    for (const x of list){
+      const lat = +x.lat, lon = +x.lon; if (!isFinite(lat) || !isFinite(lon) || dkm(lat, lon, near.lat, near.lon) > maxKm) continue;
+      const prec = classify(x); if (prec === 'naselje') continue;
+      R.lastOk = Date.now(); setStatus('ok');
+      return { lat:+lat.toFixed(6), lon:+lon.toFixed(6), prec, disp:String(x.display_name || '').slice(0, 160) };
+    }
+    return null;
+  }
   const auto = () => enabled() && gs().auto !== false && Date.now() >= coolUntil;
   function clear(){ mem.clear(); neg.clear(); inflight.clear(); coolUntil = 0; setStatus('idle'); }
   /* Ob odjavi pozabi vse naslove iz pomnilnika (točke pacientov ostanejo samo v njihovem zapisu v bazi). */
   function forget(){ clear(); wait.length = 0; }
   const info = () => ({ configured:!!base(), on:enabled(), auto:auto(), status:R.status, err:R.err, calls:R.calls, errors:R.errors, cached:mem.size, queued:wait.length + (running ? 1 : 0), lastOk:R.lastOk, cooling:Math.max(0, coolUntil - Date.now()), host:(() => { try { return new URL(base()).host; } catch(e){ return ''; } })() });
-  Object.assign(R, { enabled, auto, resolve, analyse, classify, setFix, clearFix, hasFix, test, clear, forget, info, key, PREC, RANK, exactPrec, worst, searchPath, isPoint, dkm });
+  Object.assign(R, { enabled, auto, resolve, analyse, classify, setFix, clearFix, hasFix, test, clear, forget, info, key, PREC, RANK, exactPrec, worst, searchPath, isPoint, dkm, placeSearch });
   return R;
+})();
+
+/* =====================================================================
+   TOČKE USTANOV IN KLINIK (OpenStreetMap, enkrat, shranjeno)
+   Vgrajene točke ustanov so približne, klinike pa imajo točko bolnišnice. Aplikacija zato sama poišče pravo točko za vsako ustanovo
+   (po imenu) in vsako kliniko (po naslovu), ki nima ročno vpisane koordinate. Iščejo se SAMO imena in naslovi javnih ustanov, brez podatkov o
+   pacientih. Najdena točka se shrani v S.placeGeo (velja za vse naprave) in se več ne išče. Nezanesljivi zadetki (središče naselja ali zadetek
+   dlje od znane točke) se zavržejo. Dispečer lahko vsako točko preveri (povezava na OSM) ali ročno popravi v Nastavitve → Ustanove in klinike.
+   Zahtevki gredo skozi isto vrsto kot naslovi pacientov (največ 1 na sekundo).
+   ===================================================================== */
+const PGEO = (() => {
+  const st = { running:false, done:0, total:0, found:0, miss:0, err:'', last:'' };
+  const tried = new Set();
+  let kicked = false;
+  const hasXY = v => v != null && v !== '' && isFinite(+v);
+  const cfgOn = () => !(window.KP_CONFIG && window.KP_CONFIG.geocode && window.KP_CONFIG.geocode.places === false);
+  /* Kaj iskati: { key, q, near, km, what } za vse, kar še nima ročne koordinate */
+  function items(){
+    const out = [];
+    POIS.forEach(p => {
+      if (p === BASE_POI) return;                                  // točka postaje je nastavljena v aplikaciji
+      const b = POI_BASE_XY.get(p.n) || [p.lat, p.lon];
+      out.push({ key:p.n, q:p.gq || p.n, near:{ lat:b[0], lon:b[1] }, km:p.n === 'KBC Zagreb' ? 25 : 12, what:'ustanova' });
+    });
+    const places = ((typeof S !== 'undefined' && S && S.places) || []);
+    const parents = new Map(POIS.map(p => [p.n, p]));
+    places.filter(x => !x.parent && x.n).forEach(x => { if (!hasXY(x.lat) && !hasXY(x.lon) && x.addr) out.push({ key:x.n, q:x.addr, near:{ lat:BASE_POI.lat, lon:BASE_POI.lon }, km:90, what:'ustanova' }); parents.set(x.n, { lat:hasXY(x.lat) ? +x.lat : BASE_POI.lat, lon:hasXY(x.lon) ? +x.lon : BASE_POI.lon }); });
+    places.filter(x => x.parent && x.n && x.addr).forEach(x => {
+      const par = parents.get(x.parent); if (!par || hasXY(x.lat)) return;
+      const pg = pgOf(x.parent), c = pg ? { lat:pg[0], lon:pg[1] } : { lat:par.lat, lon:par.lon };
+      out.push({ key:x.parent + ' – ' + x.n, q:x.addr, near:c, km:7, what:'klinika' });
+    });
+    return out;
+  }
+  const missing = () => items().filter(i => !pgOf(i.key) && !tried.has(i.key));
+  const info = () => ({ ...st, missing:missing().length, have:Object.keys((S && S.placeGeo) || {}).length });
+  /* Poišče manjkajoče točke (ali vse, če force). Ob omejitvi strežnika ali izpadu povezave se ustavi; naslednjič nadaljuje. */
+  async function run(o = {}){
+    if (st.running) return info();
+    if (!GEOC.enabled() || (typeof ME !== 'undefined' && ME && !isStaffRole())) return info();
+    const todo = o.force ? items() : missing();
+    if (o.force) todo.forEach(i => tried.delete(i.key));
+    st.running = true; st.done = 0; st.total = todo.length; st.found = 0; st.miss = 0; st.err = '';
+    let unsaved = 0;
+    try {
+      for (const it of todo){
+        if (!GEOC.auto() && !o.force && !GEOC.enabled()) break;
+        st.last = it.key; tried.add(it.key);
+        let r = null;
+        try { r = await GEOC.placeSearch(it.q, it.near, it.km); }
+        catch(e){ st.err = e.message || String(e); if (['limit', 'blocked', 'off', 'net'].includes(e.code)) break; r = null; }
+        st.done++; if (api.onUpdate) api.onUpdate();
+        if (r){ S.placeGeo = S.placeGeo || {}; S.placeGeo[it.key] = [r.lat, r.lon, r.prec, new Date().toISOString(), r.disp]; applyPlaceGeo(); st.found++; unsaved++; if (unsaved >= 8){ save(); unsaved = 0; if (api.onUpdate) api.onUpdate(); } }
+        else st.miss++;
+      }
+    } finally {
+      st.running = false;
+      if (unsaved){ save(); }
+      if (api.onUpdate) api.onUpdate();
+    }
+    return info();
+  }
+  function clear(key){ if (S.placeGeo && S.placeGeo[key]){ delete S.placeGeo[key]; tried.delete(key); applyPlaceGeo(); save(); return true; } return false; }
+  /* Samodejni zagon enkrat na sejo, nekaj sekund po prijavi dispečerja (ne ovira dela). */
+  function kick(){
+    if (kicked || !cfgOn()) return; kicked = true;
+    setTimeout(() => { try { if (cfgOn() && GEOC.auto() && missing().length && !document.hidden) run(); else kicked = false; } catch(e){ kicked = false; } }, 6000);
+  }
+  const api = { items, missing, info, run, clear, kick, tried, onUpdate:null };
+  return api;
 })();

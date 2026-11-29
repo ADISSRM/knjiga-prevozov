@@ -364,7 +364,7 @@ test('klinike: »UKC LJ – očesna klinika« je cilj s svojim ključem; ujemanj
 });
 test('čakanje na pregled: reševalec počaka, pacienta odpelje nazaj; čas, km in konec vožnje vključujejo vrnitev', async () => {
   const t = boot();
-  day(t, { routing:true, vehicles:['v13'], rides:[
+  day(t, { routing:true, vehicles:['v13'], settings:{ relay:'off' }, rides:[
     { name:'Ana', from:'Dobova 25', to:'UKC LJ - očesna klinika', time:'10:00', phone:'1', stay:45 },
     { name:'Boris', from:'Dobova 30', to:'UKC LJ - očesna klinika', time:'10:30', phone:'1', stay:45 }, { name:'Cene', from:'Bizeljsko 4', to:'SB Brežice', time:'16:30', phone:'1' }] });
   sum(t); await t.ev('ROUTE.settle()');
@@ -1047,6 +1047,250 @@ test('uvoz zaposlenih: zlepljena imena, začetnice, velike črke, dvojniki, nesm
   assert.deepStrictEqual(e.add, ['Teta T.', 'Iota I.'], 'ločila ; , tabulator'); assert.deepStrictEqual(e.dup, ['Gama G.', 'Eta E.'], 'obstoječi so preskočeni (brez razlike velikosti črk)');
   assert.deepStrictEqual(pl('McDonald K').add, ['McDonald K.'], 'velika črka sredi besede ni zlepljeno ime');
   assert.deepStrictEqual(pl('').add, []); assert.deepStrictEqual(pl('   \n\n').add, []);
+});
+
+test('točke ustanov: iskanje v OSM najde natančne točke, ukrepa pri nezanesljivih zadetkih, shrani in uporabi v indeksu ustanov', async () => {
+  const t = boot(); t.ev(`S.places.push({ id:'x1', n:'Testna ustanova', addr:'Neznana ulica 1, Brežice', parent:'' })`);
+  const before = t.js(`geo('SB Novo mesto').lat`);
+  const r = await t.ev(`PGEO.run().then(i => JSON.stringify({ found:i.found, miss:i.miss, total:i.total }))`); const rr = JSON.parse(r);
+  assert.ok(rr.total > 30 && rr.found >= 3, r);
+  assert.ok(Math.abs(t.js(`geo('SB Novo mesto').lat`) - 45.8041) < 1e-6, 'bolnišnica ima najdeno točko'); assert.notStrictEqual(t.js(`geo('SB Novo mesto').lat`), before);
+  assert.strictEqual(t.js(`POIS.find(p => p.n === 'SB Novo mesto').geoPrec`), 'hisna');
+  const og = t.js(`geo('UKC Ljubljana – Očesna klinika')`); assert.ok(Math.abs(og.lat - 46.0553) < 1e-6 && og.poi && og.poi.fixed, 'klinika ima svojo točko (naslov Grablovičeva ulica 46)');
+  const kl = t.js(`placeIndex().all.find(p => p.clinic && p.short === 'Kardiološka ambulanta')`); assert.ok(Math.abs(kl.lat - 46.054) < 1e-6 && kl.geoPrec === 'ulica', 'samo ulica: sprejeto in označeno');
+  assert.ok(!t.js(`!!S.placeGeo['SB Celje']`), 'središče kraja ni dovolj natančno'); assert.ok(!t.js(`!!S.placeGeo['SB Trbovlje']`), 'zadetek predaleč od znane točke se zavrže');
+  assert.ok(!t.js(`!!S.placeGeo['Testna ustanova']`), 'ustanova, ki je OSM ne pozna, ostane brez točke');
+  assert.strictEqual(t.js(`POIS.find(p => p.n === 'ZD Brežice').lat`), t.js(`BASE_POINT.lat`), 'točka postaje se ne spreminja');
+  const n1 = t.nm.log.length; const again = JSON.parse(await t.ev(`PGEO.run().then(i => JSON.stringify({ total:i.total }))`));
+  assert.ok(again.total <= rr.total - rr.found, 'najdene točke se ne iščejo znova'); assert.ok(t.nm.log.length - n1 <= again.total);
+  assert.ok(t.nm.log.every(x => !/patient|pacient/i.test(x.url)), 'iščejo se samo imena in naslovi ustanov');
+  // ročna koordinata ima prednost pred najdeno
+  t.ev(`S.places.find(p => p.n === 'Očesna klinika').lat = 46.1; S.places.find(p => p.n === 'Očesna klinika').lon = 14.6; rev++; PLAN_CACHE.clear();`);
+  assert.ok(Math.abs(t.js(`geo('UKC Ljubljana – Očesna klinika').lat`) - 46.1) < 1e-6);
+  // trajno: v nastavitvah in ob nalaganju
+  const doc = t.js(`cfgDoc().placeGeo.length`); assert.ok(doc >= 3);
+  t.ev(`const d = cfgDoc(); S.placeGeo = {}; applyPlaceGeo(); applyCfg(d);`); assert.ok(Math.abs(t.js(`geo('SB Novo mesto').lat`) - 45.8041) < 1e-6, 'točke se ob nalaganju nastavitev obnovijo');
+  t.ev(`PGEO.clear('SB Novo mesto')`); assert.strictEqual(t.js(`geo('SB Novo mesto').lat`), before, 'pozabi: vrnitev na vgrajeno točko');
+});
+test('točke ustanov: ob omejitvi strežnika (429) se iskanje ustavi in ne obremenjuje strežnika', async () => {
+  const t = boot({ nmock:{ fail:() => 429 } });
+  const r = JSON.parse(await t.ev(`PGEO.run().then(i => JSON.stringify({ done:i.done, err:i.err }))`));
+  assert.ok(r.done <= 2 && /429|omejuje/.test(r.err), JSON.stringify(r)); assert.ok(t.nm.log.length <= 2);
+});
+test('vmesniki: vsak klic NSCAN./BSCAN./GEOC./ROUTE./GOOGLE.… v izvorni kodi obstaja (zaslon bi sicer padel šele med delovanjem)', () => {
+  const fs = require('fs'), t = boot(), miss = [];
+  const names = ['NSCAN', 'BSCAN', 'GEOC', 'ROUTE', 'GOOGLE'];
+  for (const f of fs.readdirSync(SRC).filter(x => /\.js$/.test(x))){
+    const code = fs.readFileSync(SRC + f, 'utf8');
+    for (const n of names) for (const m of code.matchAll(new RegExp('\\b' + n + '\\.([A-Za-z_$][\\w$]*)', 'g'))){
+      const ok = t.ev(`typeof ${n} !== 'undefined' && ${JSON.stringify(m[1])} in ${n}`);
+      if (!ok) miss.push(`${f}: ${n}.${m[1]}`);
+    }
+  }
+  assert.deepStrictEqual([...new Set(miss)], [], 'manjkajoči člani: ' + miss.join(', '));
+});
+/* ------------------------------------------------------------------ v2_12: predaja pacientov, vsi prevozi razporejeni, enakomerna obremenitev, izmene, ročni popravek, obveščanje */
+const R12 = (name, from, to, time, stay, extra) => ({ name, from, to, time, phone:'1', stay:stay || 0, ...extra });
+const TWO = [{ name:'A', team:'redna', role:'voznik' }, { name:'B', team:'redna', role:'voznik' }];
+const S12 = (t) => t.js(`(function(){ const p = computePlan('${DATE}'); return { variant:p.opts.id, relay:p.totals.relay, un:p.unassigned.length, late:p.totals.late, spread:p.totals.spread, maxBusy:p.totals.maxBusy, noBreak:p.totals.noBreak, ult:p.totals.ult,
+  bends:p.bends.map(b => b.k), crews:p.crews.map(c => ({ id:c.id, drv:c.driver.name, veh:c.vehicle.id, busy:Math.round(c.busy), izm:c.izm || '', dia:c.dia || '', from:c.shift, to:c.end, trips:c.trips.map(x => x.rides.map(r => (r.relayRet ? 'R' : '') + r.nr).join('+')) })), assign:Object.fromEntries(Object.entries(p.assign).map(([k, a]) => [k, { crew:a.crewId, veh:a.veh, pick:a.pickT }])), sug:(p.suggestions || []).map(x => ({ k:x.k, add:x.add })) }; })()`);
+const RELAY_DAY = [R12('P0', 'Dobova 10', 'SB Novo mesto', '08:00', 150), R12('P1', 'Dobova 12', 'SB Brežice', '09:00'), R12('P2', 'Brežice 5', 'SB Brežice', '10:00'), R12('P3', 'Krško 3', 'SB Brežice', '11:00'), R12('P4', 'Dobova 16', 'SB Novo mesto', '09:30'), R12('P5', 'Dobova 18', 'SB Novo mesto', '12:00')];
+test('predaja pacienta: ena posadka pacienta pusti na pregledu, DRUGA ga po pregledu odpelje domov; nič zamud, nič nerazporejenega', () => {
+  const t = boot(); day(t, { vehicles:['v04', 'v13'], duty:TWO, rides:RELAY_DAY, settings:{ maxRide:240, window:180 } });
+  const s = S12(t);
+  assert.ok(/predaja/.test(s.variant), 'varianta: ' + s.variant); assert.ok(s.relay >= 1);
+  assert.strictEqual(s.un, 0); assert.strictEqual(s.late, 0);
+  const out = s.assign.r0, ret = s.assign['r0:ret'];
+  assert.ok(out && ret, 'odhod in vrnitev imata vsak svojo razporeditev'); assert.notStrictEqual(out.crew, ret.crew, 'pacienta odpelje druga posadka');
+  assert.ok(ret.pick >= 8 * 60 + 150, 'vrnitev šele po koncu pregleda (08:00 + 150 min): ' + ret.pick);
+  assert.ok(s.crews.some(c => c.trips.some(x => /R1/.test(x))), 'vrnitev je vrstica v drugi posadki');
+});
+test('predaja pacienta: z možnostjo »izklopljeno« posadka počaka sama – brez predaje, večja obremenitev ene posadke', () => {
+  const on = boot(); day(on, { vehicles:['v04', 'v13'], duty:TWO, rides:RELAY_DAY, settings:{ maxRide:240, window:180 } });
+  const off = boot(); day(off, { vehicles:['v04', 'v13'], duty:TWO, rides:RELAY_DAY, settings:{ maxRide:240, window:180, relay:'off' } });
+  const a = S12(on), b = S12(off);
+  assert.strictEqual(b.relay, 0); assert.ok(!/predaja/.test(b.variant), b.variant);
+  assert.ok(a.spread < b.spread, `razlika v obremenitvi med posadkama: ${a.spread} (predaja) < ${b.spread} (brez)`);
+  assert.ok(a.maxBusy < b.maxBusy, `najbolj obremenjena posadka: ${a.maxBusy} < ${b.maxBusy}`);
+});
+test('predaja pacienta: z eno posadko predaja prepreči zamude (posadka ne čaka 2 h ob pregledu)', () => {
+  const rides = [R12('P0', 'Dobova 10', 'SB Novo mesto', '08:00', 150), R12('P1', 'Dobova 12', 'SB Brežice', '09:00'), R12('P2', 'Brežice 5', 'SB Brežice', '10:00')];
+  const on = boot(); day(on, { vehicles:['v13'], duty:[TWO[0]], rides, settings:{ maxRide:240, window:180 } });
+  const off = boot(); day(off, { vehicles:['v13'], duty:[TWO[0]], rides, settings:{ maxRide:240, window:180, relay:'off' } });
+  assert.strictEqual(S12(on).late, 0); assert.ok(S12(off).late > 0, 'brez predaje zamuja');
+});
+test('vsak prevoz razporejen: v načinu samodejno se prevoz izven izmene razporedi in označi kot skrajna prilagoditev; strogo ga pusti nerazporejenega', () => {
+  const rides = [R12('P0', 'Dobova 10', 'SB Brežice', '07:00'), R12('P1', 'Dobova 12', 'SB Brežice', '14:00')];
+  const duty = [{ name:'A', team:'redna', role:'voznik', from:'06:00', to:'08:00' }];
+  const a = boot(); day(a, { vehicles:['v13'], duty, rides, dayMode:'samodejno' });
+  const b = boot(); day(b, { vehicles:['v13'], duty, rides, dayMode:'strogo' });
+  const sa = S12(a), sb = S12(b);
+  assert.strictEqual(sa.un, 0, 'samodejno: nič nerazporejenega'); assert.ok(sa.bends.includes('skrajno'), 'razporeditev izven izmene je izpisana: ' + sa.bends);
+  assert.ok(sb.un >= 1, 'strogo: prevoz izven izmene ostane nerazporejen');
+});
+test('vsak prevoz razporejen: utila brez nastavljenih mest v vozilu se razporedi (sede) z opozorilom; leže brez nosil ostane nerazporejen in predlaga osebje', () => {
+  const t = boot(); day(t, { vehicles:['v13'], duty:[TWO[0]], rides:[R12('P0', 'Dobova 10', 'SB Brežice', '09:00', 0, { mode:'utila' }), R12('P1', 'Dobova 12', 'SB Brežice', '12:00', 0, { mode:'leze' })] });
+  t.ev(`S.staff = [{ id:'s1', name:'Oseba Ena', team:'redna' }, { id:'s2', name:'Oseba Dva', team:'redna' }, { id:'s3', name:'Oseba Tri', team:'redna' }];
+    S.duty['2026-11-09'] = [{ id:'x', name:'Oseba Ena', team:'redna', role:'voznik' }]; S.duty['2026-11-08'] = [{ id:'y', name:'Oseba Ena', team:'redna', role:'voznik' }, { id:'z', name:'Oseba Dva', team:'redna', role:'voznik' }]; rev++; PLAN_CACHE.clear();`);
+  const s = S12(t);
+  assert.strictEqual(s.un, 1, 'leže brez nosil ostane nerazporejen (varnost pacienta)'); assert.ok(s.assign.r0 && s.assign.r0.crew, 'utila razporejen');
+  assert.ok(s.bends.includes('skrajno'));
+  const c = t.js(`staffCandidates('${DATE}').map(x => x.name)`);
+  assert.deepStrictEqual(c, ['Oseba Tri', 'Oseba Dva', 'Oseba Ena'], 'najprej tisti z najmanj dnevi dela v zadnjem tednu');
+});
+test('enakomerna obremenitev: z uravnoteženjem vsaka posadka dobi dela in razlika med njimi je manjša', () => {
+  const rides = [7, 9, 11, 13, 15].map((h, i) => R12('P' + i, 'Dobova ' + (10 + i), 'SB Novo mesto', String(h).padStart(2, '0') + ':00'));
+  const duty = [{ name:'A', team:'redna', role:'voznik' }, { name:'B', team:'redna', role:'voznik' }, { name:'C', team:'redna', role:'voznik' }];
+  const on = boot(); day(on, { vehicles:['v04', 'v13', 'c1'], duty, rides, settings:{ balance:2 } });
+  const off = boot(); day(off, { vehicles:['v04', 'v13', 'c1'], duty, rides, settings:{ balance:0 } });
+  const a = S12(on), b = S12(off);
+  assert.strictEqual(a.un, 0); assert.ok(a.crews.every(c => c.trips.length > 0), 'vsaka posadka ima prevoze: ' + JSON.stringify(a.crews.map(c => c.trips)));
+  assert.ok(a.spread <= b.spread, `uravnoteženo ${a.spread} ≤ neuravnoteženo ${b.spread}`);
+});
+test('Avto 17 (namen »Primarno NN ekipa«): NN ekipa dobi to vozilo, druge ekipe ga dobijo zadnje; brez nastavitve ni posebne prednosti', () => {
+  const duty = [{ name:'N', team:'NN', role:'voznik' }, { name:'R', team:'redna', role:'voznik' }];
+  const rides = [R12('P0', 'Dobova 10', 'SB Brežice', '09:00'), R12('P1', 'Dobova 12', 'SB Brežice', '09:00')];
+  const t = boot(); day(t, { vehicles:['v04', 'v13'], duty, rides });
+  t.ev(`S.vehicles.find(v => v.id === 'v13').fn = 'nn'; rev++; PLAN_CACHE.clear();`);
+  const s = S12(t), nn = s.crews.find(c => c.drv === 'N'), rg = s.crews.find(c => c.drv === 'R');
+  assert.strictEqual(nn.veh, 'v13', 'NN ekipa: Avto 13 (nastavljen kot primarno NN)'); assert.notStrictEqual(rg.veh, 'v13');
+  assert.ok(t.js(`Object.keys(VEH_FN)`).includes('nn'));
+});
+test('izmene Sa, SaD4, D1, D2, D3: privzete v nastavitvah; izmena pri zaposlenem določi začetek, konec in dializni termin posadke', () => {
+  const t = boot(); assert.deepStrictEqual(t.js(`S.shifts.map(x => x.id)`), ['Sa', 'SaD4', 'D1', 'D2', 'D3']);
+  assert.deepStrictEqual(t.js(`S.shifts.map(x => x.dia)`), ['', 'pop', 'dop', 'pop', 'dop']);
+  day(t, { vehicles:['v13'], duty:[{ name:'A', team:'redna', role:'voznik', izm:'D2' }], rides:[R12('P0', 'Dobova 10', 'SB Brežice', '14:00')] });
+  t.ev(`S.shifts.find(x => x.id === 'D2').from = '12:00'; S.shifts.find(x => x.id === 'D2').to = '20:00'; rev++; PLAN_CACHE.clear();`);
+  const c = S12(t).crews[0];
+  assert.strictEqual(c.izm, 'D2'); assert.strictEqual(c.dia, 'pop'); assert.strictEqual(c.from, 720); assert.strictEqual(c.to, 1200);
+  t.ev(`S.duty['${DATE}'][0].to = '18:00'; rev++; PLAN_CACHE.clear();`);
+  assert.strictEqual(S12(t).crews[0].to, 1080, 'ročno vpisan konec ima prednost pred izmeno');
+});
+test('odmor: posadka z več kot 6 h dela brez odmora dobi opozorilo; z nastavljenim odmorom ga ne', () => {
+  const rides = [7, 9, 11, 13].map((h, i) => R12('P' + i, 'Dobova ' + (10 + i), 'SB Novo mesto', String(h).padStart(2, '0') + ':00'));
+  const mk = breakMin => { const t = boot(); day(t, { vehicles:['v13'], duty:[TWO[0]], rides, settings:{ breakMin } }); return S12(t); };
+  assert.ok(mk(600).noBreak >= 1, 'odmor 10 h ni mogoč → opozorilo'); assert.strictEqual(mk(5).noBreak, 0);
+});
+test('ročni popravek (moveReview): komentar ali deluje, ali poveča obremenitev, ali ne deluje; samodejna izbira pomeni brez ročne dodelitve', () => {
+  const rides = [8, 10, 12, 14, 16].map((h, i) => R12('P' + i, 'Dobova ' + (10 + i), 'SB Novo mesto', String(h).padStart(2, '0') + ':00'));
+  const t = boot(); day(t, { vehicles:['v04', 'v13', 'c1'], duty:TWO, rides });
+  const base = S12(t), cur = base.assign.r0.crew, other = cur === 'v04' ? 'v13' : 'v04';
+  const same = t.js(`moveReview('${DATE}', 'r0', '${cur}')`); assert.strictEqual(same.tone, 'ok');
+  const mv = t.js(`moveReview('${DATE}', 'r0', '${other}')`);
+  assert.ok(['ok', 'warn'].includes(mv.tone), mv.tone + ' ' + mv.head); assert.ok(mv.lines.length > 0 && mv.head);
+  if (mv.tone === 'warn') assert.ok(mv.lines.some(l => /min/.test(l.text)), 'komentar navaja minute dela');
+  const bad = t.js(`moveReview('${DATE}', 'r0', 'c1')`);
+  assert.strictEqual(bad.tone, 'bad'); assert.ok(bad.lines.some(l => /nima posadke/.test(l.text)), bad.lines.map(l => l.text).join('|'));
+  assert.strictEqual(t.js(`computePlan('${DATE}').assign.r0.veh`), base.assign.r0.veh, 'pregled ne spremeni dejanskega razporeda');
+});
+test('obveščanje pacientov: ura pobiranja zaokrožena na 5 min, pripravljen = pobiranje − 10 min, opozorilo ob spremembi, besedilo SMS', () => {
+  const t = boot(); day(t, { vehicles:['v13'], duty:[TWO[0]], rides:[R12('P0', 'Dobova 10', 'SB Brežice', '09:00'), R12('P1', 'Dobova 12', 'SB Brežice', '14:00')] });
+  const x = t.js(`readyInfo('${DATE}')`);
+  assert.strictEqual(x.length, 2); assert.ok(x[0].pick <= x[1].pick, 'urejeno po uri');
+  for (const i of x){ assert.strictEqual(i.pick % 5, 0); assert.strictEqual(i.ready, i.pick - 10); assert.strictEqual(i.notified, false); assert.strictEqual(i.changed, false); }
+  const msg = t.js(`notifyMsg('${DATE}', readyInfo('${DATE}')[0])`);
+  assert.ok(/pripravljeni do \d\d:\d\d/.test(msg) && /okoli \d\d:\d\d/.test(msg), msg);
+  t.ev(`ensureDay('${DATE}')[0].notified = { ready:'05:55', at:1 }; rev++; PLAN_CACHE.clear();`);
+  const y = t.js(`readyInfo('${DATE}')[0]`); assert.strictEqual(y.notified, true); assert.strictEqual(y.changed, true, 'ura se je spremenila po obvestilu');
+  t.ev(`S.settings.readyMargin = 15; rev++; PLAN_CACHE.clear();`);
+  assert.strictEqual(t.js(`readyInfo('${DATE}')[0]`).ready, t.js(`readyInfo('${DATE}')[0]`).pick - 15);
+});
+test('uvoz vozil s tabele: 19 vozil, tablice, kapaciteta po pravilih, brez podvajanja, obstoječa se posodobijo', () => {
+  const t = boot(); const js = x => t.js(x);
+  const tab = js('VEH_TABLE'); assert.strictEqual(tab.length, 19, '19 vozil na tabelah');
+  assert.deepStrictEqual(tab.map(x => x.n), Array.from({ length:19 }, (_, i) => String(i + 1).padStart(2, '0')), 'oznake 01–19 brez vrzeli');
+  assert.ok(tab.every(x => /^KK [A-Z]{2}-\d{3}$/.test(x.reg)), 'oblika registrske oznake'); assert.strictEqual(new Set(tab.map(x => x.reg)).size, 19, 'registrske oznake so različne');
+  const by = n => js(`vehFromTable(VEH_TABLE.find(x => x.n === '${n}'))`);
+  const a03 = by('03'); assert.deepStrictEqual([a03.id, a03.name, a03.reg, a03.tip, a03.skupaj, a03.sede, a03.leze, a03.skupajMax, a03.aktiv, a03.ns], ['v03', 'Avto 03', 'KK FZ-623', 'sanitetno', 7, 7, 0, 7, true, 'oboje']);
+  const a02 = by('02'); assert.deepStrictEqual([a02.tip, a02.ns, a02.skupaj, a02.sede, a02.leze, a02.aktiv], ['resevalno', 'NN', 1, 0, 1, true], 'nenujno reševalno: eno nosilo, ekipa NN');
+  const a15 = by('15'), a17 = by('17'); assert.deepStrictEqual([a15.skupaj, a15.sede, a15.leze, a17.skupaj, a17.sede, a17.leze], [3, 2, 1, 3, 2, 1]);
+  const a14 = by('14'); assert.deepStrictEqual([a14.tip, a14.ns, a14.skupaj, a14.leze, a14.aktiv], ['resevalno', 'oboje', 2, 1, true], 'nujno ali nenujno');
+  ['05', '06', '10'].forEach(n => { const v = by(n); assert.strictEqual(v.aktiv, false, n + ' neaktivno'); assert.strictEqual(v.skupaj, 0, n + ' brez kapacitete za prevoze'); });
+  assert.strictEqual(by('04').skupaj, 3); assert.strictEqual(by('08').skupaj, 2); assert.strictEqual(by('16').skupaj, 5); assert.strictEqual(by('18').skupaj, 6); assert.strictEqual(by('13').vrsta, 'osebno');
+  assert.strictEqual(js(`vehFromTable(VEH_TABLE.find(x => x.n === '09'), { dializa:true }).fn`), 'dializa'); assert.strictEqual(js(`vehFromTable(VEH_TABLE.find(x => x.n === '09')).fn`), 'vse', 'dializa samo na izrecno željo');
+  assert.strictEqual(js(`vehFromTable(VEH_TABLE.find(x => x.n === '04'), { dializa:true }).fn`), 'vse', 'samo vozila z oznako D');
+  // uvoz v privzeto stanje (Avto 04, Avto 13, C1 rdeči, OSTALO): obstoječa se ujemajo po oznaki, C1 in OSTALO ostaneta, OSTALO je zadnje
+  const r = js(`(() => { const V = JSON.parse(JSON.stringify(S.vehicles)); const nm = V.find(v => v.id === 'v13'); nm.name = 'Avto 13'; nm.skupajMax = 6; nm.skupaj = 4;
+    const p1 = planVehImport(V, VEH_TABLE); const st1 = p1.map(p => p.st).join(',');
+    const res = applyVehImport(V, p1); const p2 = planVehImport(V, VEH_TABLE); res.n = V.length; res.st1 = st1; res.st2 = [...new Set(p2.map(p => p.st))];
+    res.names = V.map(v => v.name); res.v04 = V.find(v => v.id === 'v04'); res.v13 = V.find(v => v.id === 'v13'); res.ids = new Set(V.map(v => v.id)).size; return res; })()`);
+  assert.strictEqual(r.add, 17, '17 novih (04 in 13 že obstajata)'); assert.strictEqual(r.upd, 2, '2 posodobljeni'); assert.strictEqual(r.n, 17 + 4, '4 stara + 17 novih'); assert.strictEqual(r.ids, 21, 'ni podvojenih id');
+  assert.deepStrictEqual(r.st2, ['enako'], 'drugi uvoz ne spremeni ničesar'); assert.strictEqual(r.names[r.names.length - 1], 'OSTALO', 'OSTALO je zadnje'); assert.ok(r.names.includes('C1 rdeči'), 'C1 rdeči ostane');
+  assert.strictEqual(r.names.indexOf('Avto 01') < r.names.indexOf('Avto 19'), true, 'urejeno po oznaki'); assert.ok(r.names.indexOf('Avto 19') < r.names.indexOf('C1 rdeči'), 'oštevilčena pred drugimi');
+  assert.deepStrictEqual([r.v04.reg, r.v04.skupaj, r.v04.leze, r.v04.model], ['KK FZ-794', 3, 0, 'T-ROC 1.5 TSI AUT'], 'Avto 04 posodobljen s tabele');
+  assert.deepStrictEqual([r.v13.reg, r.v13.skupaj, r.v13.skupajMax, r.v13.name], ['KK MV-807', 3, 6, 'Avto 13'], 'izjemni največ ostane, če je večji');
+  // ujemanje imen: »C1 rdeči« ni vozilo 01, »Avto 4« je vozilo 04, »Kombi 10« ni uvoženo kot 10
+  assert.strictEqual(js(`vehNum({ name:'C1 rdeči' })`), null); assert.strictEqual(js(`vehNum({ name:'Avto 4' })`), 4); assert.strictEqual(js(`vehNum({ name:'Kombi 10', id:'x' })`), null); assert.strictEqual(js(`vehNum({ name:'Avto 10' })`), 10);
+});
+
+/* ---- skeniranje knjige: postavitev »kartice« (obrazec OBR REŠ 08), nagnjen in ukrivljen list, izmišljeni podatki ---- */
+const { genCards } = require('./bookscan-gen.js');
+const CARDS = [
+  { nr:1, name:'Novak Janez', from:'Dobova 25', to:'OI LJ', phone:'031 123 456', mode:'SEDE', time:'10:45', conf:{ name:85, from:80, to:80 } },
+  { nr:2, name:'Horvat Marlja', from:'Križe 3', to:'SB Brežice', phone:'', mode:'LEŽE', time:'830' },
+  { nr:3, name:'Zxqkw Vrtmn Plsn', from:'Rghtq Zlmnk', to:'Ptzkx', phone:'xx 7', mode:'ey IV', time:'27', conf:{ name:20, from:15, to:18, phone:25, mode:20, time:20 } },
+  { nr:4, name:'Kovač Franc', from:'Cesta svobode 14', to:'SB Novo mesto', phone:'040 111 222', mode:'UTILA', time:'1200', conf:{ phone:50, time:40 } },
+  { nr:5, blank:true },
+  { nr:6, blank:true }
+];
+test('skeniranje knjige (kartice): okvirji po oznaki »Način prevoza«, nagnjen in ukrivljen list, polja in številke', () => {
+  const t = bsBoot();
+  for (const o of [{ tilt:0 }, { tilt:0.04, fan:0.05 }, { tilt:-0.06, fan:0.12 }, { tilt:0.09, fan:-0.04, datum:'05.11.2026' }]){
+    const r = t.parse(genCards(CARDS, o)), by = n => r.rows.find(x => x.nr === n);
+    assert.strictEqual(r.layout, 'card', JSON.stringify(o)); assert.strictEqual(r.cards, 6, 'najdenih kartic ' + r.cards + ' ' + JSON.stringify(o));
+    assert.deepStrictEqual(r.rows.map(x => x.nr), [1, 2, 3, 4, 5, 6], 'številke po vrsti (brez DATUM začnejo pri 11): ' + JSON.stringify(r.dbg));
+    assert.ok(r.rows.every(x => x.geo && x.layout === 'card'), 'vsaka kartica ima geometrijo za izrez');
+    assert.strictEqual(by(1).f.name, 'Novak Janez', JSON.stringify(o)); assert.ok(by(1).f.pid, 'ime iz baze → pacient'); assert.strictEqual(by(1).f.from, 'Dobova 25'); assert.strictEqual(by(1).f.to, 'OI LJ');
+    assert.strictEqual(by(1).f.time, '10:45'); assert.strictEqual(by(1).f.mode, 'sede'); assert.strictEqual(by(1).f.phone, '031 123 456'); assert.strictEqual(by(1).fl.phone.lvl, 'chk', 'telefon iz rokopisa vedno preveri');
+    assert.strictEqual(by(2).f.mode, 'leze'); assert.strictEqual(by(2).f.time, '08:30'); assert.strictEqual(by(2).f.name, 'Horvat Marija', 'napaka OCR se popravi po bazi');
+    assert.strictEqual(by(4).f.mode, 'utila'); assert.strictEqual(by(4).f.name, 'Kovač Franc');
+    /* vsako polje v svoji kartici: nič ne ušlo v sosednjo */
+    r.rows.filter(x => x.nr <= 4).forEach(x => { assert.ok(!/Dobova|Križe|Cesta/.test(JSON.stringify(by(3).f)), 'kartica 3 nima tujih polj'); });
+    assert.strictEqual(by(5).empty, true); assert.strictEqual(by(6).empty, true);
+  }
+});
+test('skeniranje knjige (kartice): neberljiv rokopis ostane prazen in rdeč, slabo prebrani telefon in ura so le predlog', () => {
+  const t = bsBoot(), r = t.parse(genCards(CARDS, { tilt:0.03, datum:'05.11.2026' })), by = n => r.rows.find(x => x.nr === n);
+  const c3 = by(3);
+  assert.strictEqual(c3.f.name, '', 'nesmiselno besedilo se ne vpiše'); assert.strictEqual(c3.fl.name.lvl, 'bad'); assert.ok(/ne razberem/.test(c3.fl.name.why.join(' ')));
+  assert.strictEqual(c3.f.from, ''); assert.strictEqual(c3.f.to, ''); assert.strictEqual(c3.f.phone, ''); assert.strictEqual(c3.fl.phone.lvl, 'bad');
+  assert.strictEqual(c3.fl.mode.lvl, 'chk', 'način prevoza ni prebran: privzeto sede, preveri'); assert.strictEqual(c3.lvl, 'bad'); assert.ok(!c3.empty);
+  const c4 = by(4);
+  assert.strictEqual(c4.f.phone, '', 'telefon s slabo razpoznavo se ne vpiše sam'); assert.ok(c4.fl.phone.sug.some(s => s.label === '040 111 222'), 'predlog telefona: ' + JSON.stringify(c4.fl.phone));
+  assert.strictEqual(c4.f.time, '', 'ura s slabo razpoznavo se ne vpiše sam'); assert.ok(c4.fl.time.sug.some(s => s.label === '12:00'), 'predlog ure: ' + JSON.stringify(c4.fl.time));
+  assert.strictEqual(c4.fl.time.lvl, 'bad');
+  assert.strictEqual(r.rows.find(x => x.nr === 1).fl.time.lvl, 'ok', 'jasna ura se vpiše');
+  assert.deepStrictEqual(r.stats.empty, 2);
+});
+test('skeniranje knjige (kartice): številke polj (po DATUM, po glasovanju), naslov in glava tabele nista oznaka, manjkajoča oznaka se izpelje', () => {
+  const t = bsBoot();
+  /* prva stran (DATUM) brez prebranih številk: od 1; druga stran brez DATUM: od 11 */
+  const noNr = CARDS.map(c => Object.assign({}, c, { noNr:true }));
+  const a = t.parse(genCards(noNr, { datum:'05.11.2026' })), b = t.parse(genCards(noNr, {}));
+  assert.deepStrictEqual(a.rows.map(x => x.nr), [1, 2, 3, 4, 5, 6]); assert.ok(a.notes.some(n => /številk polj/i.test(n)));
+  assert.deepStrictEqual(b.rows.map(x => x.nr), [11, 12, 13, 14, 15, 16]);
+  /* prebrane številke odločijo (npr. nadaljevalna stran 15–20) */
+  const c = t.parse(genCards(CARDS.map((x, i) => Object.assign({}, x, { nr:15 + i })), {}));
+  assert.deepStrictEqual(c.rows.map(x => x.nr), [15, 16, 17, 18, 19, 20]); assert.ok(!c.notes.some(n => /številk polj/i.test(n)));
+  /* manjkajoča oznaka »Način prevoza« v sredini: kartica se izpelje, polja ostanejo na svojem mestu */
+  const m = CARDS.map(x => Object.assign({}, x)); m[1].noLabel = true; m[3].noLabel = true;
+  const r = t.parse(genCards(m, { tilt:0.03 })), by = n => r.rows.find(x => x.nr === n);
+  assert.strictEqual(r.cards, 6); assert.strictEqual(by(2).f.name, 'Horvat Marija'); assert.strictEqual(by(4).f.name, 'Kovač Franc'); assert.strictEqual(by(4).f.to, 'SB Novo mesto');
+  /* zadnje tri oznake »Način prevoza« niso prebrane: z opcijo trail se kartice na koncu lista izpeljejo (brez nje ne); prebrano ostane na svojem mestu */
+  const tl = CARDS.map(x => Object.assign({}, x)); tl[3].noLabel = true; tl[4].noLabel = true; tl[5].noLabel = true;
+  assert.strictEqual(t.parse(genCards(tl, {})).cards, 3, 'brez trail se razmik ne nadaljuje');
+  const rt = t.js(`BSCAN.parse(${JSON.stringify(genCards(tl, {}))}, 1500, 1400, { trail:true })`);
+  assert.strictEqual(rt.cards, 6, 'izpeljane zadnje kartice: ' + rt.cards);
+  assert.ok(rt.rows.slice(3).every(x => x.geo.trailing && x.geo.derived), 'izpeljane so označene');
+  assert.strictEqual(rt.rows.find(x => x.nr === 4).f.name, 'Kovač Franc'); assert.strictEqual(rt.rows.find(x => x.nr === 4).f.to, 'SB Novo mesto');
+  /* naslov »PREVOZOV« in glava »PREVOZI« nista oznaki prevoza */
+  const extra = genCards(CARDS, {}).concat([{ text:'PREVOZI', confidence:90, bbox:{ x0:700, y0:1500, x1:800, y1:1522 } }, { text:'Prevozi', confidence:90, bbox:{ x0:700, y0:1700, x1:800, y1:1722 } }]);
+  assert.strictEqual(t.parse(extra).cards, 6);
+});
+test('skeniranje knjige (kartice): tabela (naš tisk) se še vedno bere kot tabela, kartice le z oznakami »Način prevoza«', () => {
+  const t = bsBoot(), r = t.parse(bgen(BS_ROWS, { date:'05.11.2026' }));
+  assert.strictEqual(r.layout, 'table'); assert.strictEqual(r.header, true); assert.strictEqual(r.rows.filter(x => !x.empty).length, 9);
+  assert.ok(r.rows.every(x => x.f.phone === ''), 'tabela nima telefona');
 });
 
 /* ------------------------------------------------------------------ zagon */

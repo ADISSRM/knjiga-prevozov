@@ -100,7 +100,11 @@ const MONTHS = ['januar','februar','marec','april','maj','junij','julij','avgust
 const MODES = { sede:'Sede', leze:'Leže', utila:'Utila', vzorci:'Vzorci' };   // vzorci = pošiljka brez pacienta (npr. vzorci za IMI Ljubljana): ne zasede sedeža
 const PMODES = { sede:'Sede', leze:'Leže', utila:'Utila' };       // načini prevoza pacienta (pacienti, nalogi)
 const VEH_VRSTE = { osebno:'Osebno vozilo', resevalni:'Reševalni kombi', transportni:'Transportni kombi' };
-const VEH_FN = { vse:'Vsi prevozi', dializa:'Primarno dializa (drugo po potrebi)' };
+const VEH_FN = { vse:'Vsi prevozi', dializa:'Primarno dializa (drugo po potrebi)', nn:'Primarno NN ekipa (kar največ uporabe)' };
+/* Izmene (Nastavitve → Izmene). Ure so prazne, dokler jih ne vpišeš (brez omejitve izmene); dia = dializni termin izmene. Dializna izmena prednostno vozi dializo svojega termina (D1, D3 dopoldne; D2, SaD4 popoldne, kot stare skupine). */
+const SHIFT_SEED = [
+  { id:'Sa', from:'', to:'', dia:'' }, { id:'SaD4', from:'', to:'', dia:'pop' }, { id:'D1', from:'', to:'', dia:'dop' }, { id:'D2', from:'', to:'', dia:'pop' }, { id:'D3', from:'', to:'', dia:'dop' }
+];
 /* Vozila ZD Brežice po tabelah na steni (fotografiji iz novembra 2026): oznaka, model, leto prve registracije, registrska oznaka, število sedežev/ležišč,
    dovoljeno število pacientov za prevoz (pac). kat: sanitetno | nenujno (nenujno reševalno) | oboje (nujno ali nenujno) | nujno | vuz (vozilo urgentnega zdravnika).
    Nujna vozila in VUZ niso za prevoze po knjigi: uvozijo se kot neaktivna. »d« = ročna oznaka »D« ob vozilu na tabeli (domnevno dializa): uvozi se samo na izrecno željo. */
@@ -170,7 +174,9 @@ function defaultState(){
       diaT:{ dop:{ start:'06:30', end:'10:30' }, pop:{ start:'11:30', end:'15:30' } },   // dializa: dopoldanska in popoldanska
       google:{ on:true, auto:true, traffic:false },         // natančni km prek Google Maps (neobvezno; ključ v config.js ali v tej napravi)
       tisk:{ startnina:'', kmDec:1, voznik:true, od:'v_vozilu', dx:0, dy:0, sx:100, sy:100, fs:9 },   // tisk dopolnil na papirnati nalog (NLG/05)
-      geocode:{ on:true, auto:true }                        // brezplačno iskanje naslovov (ulica + hišna številka) v OpenStreetMap; km = točka naslova + cestna pot OSRM
+      geocode:{ on:true, auto:true },                       // brezplačno iskanje naslovov (ulica + hišna številka) v OpenStreetMap; km = točka naslova + cestna pot OSRM
+      relay:'auto', relayWait:45,                           // predaja pacientov med posadkama: samodejno | off; največ minut čakanja pacienta po pregledu
+      readyMargin:10, balance:1, breakMin:30                // obvestilo pacientu: pripravljen toliko min pred prihodom; pravična obremenitev (0 = izklop); odmor
     },
     /* Prilagodljiva pravila: "običajno" velja, "prilagoditev" se uporabi samo, ko je potrebna (ali ko dispečer tako izbere). */
     rules:{
@@ -186,7 +192,7 @@ function defaultState(){
       { id:'ost', name:'OSTALO', tip:'ostalo', ns:'oboje', sede:0, leze:0, utila:0, skupaj:0, sedeMax:0, lezeMax:0, utilaMax:0, skupajMax:0, aktiv:true }
     ],
     places:CLINIC_SEED.map((c, i) => ({ id:'k' + i, parent:c.p, n:c.n, al:c.al, addr:c.addr, lat:null, lon:null, stay:c.stay, extra:null })),
-    staff:[], patients:[], duty:{}, vehOff:{}, rides:{}, crewBook:{}, notices:[], dayNote:{}, dayRules:{}, published:{}, nadure:{}, audit:[], diaPatients:[], addrBook:[], coordOv:{}, extraSlots:{}
+    shifts:SHIFT_SEED.map(x => ({ ...x })), staff:[], patients:[], duty:{}, vehOff:{}, rides:{}, crewBook:{}, notices:[], dayNote:{}, dayRules:{}, published:{}, nadure:{}, audit:[], diaPatients:[], addrBook:[], coordOv:{}, extraSlots:{}
   };
 }
 

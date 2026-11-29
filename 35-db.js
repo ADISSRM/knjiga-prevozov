@@ -164,11 +164,17 @@ function normalizeState(){
     delete S.settings.dia;
   }
   if (S.settings.nnMaxKm == null) S.settings.nnMaxKm = 60;
+  if (S.settings.relay == null) S.settings.relay = 'auto'; if (S.settings.relayWait == null) S.settings.relayWait = 45;
+  if (S.settings.readyMargin == null) S.settings.readyMargin = 10; if (S.settings.balance == null) S.settings.balance = 1; if (S.settings.breakMin == null) S.settings.breakMin = 30;
+  if (!Array.isArray(S.shifts) || !S.shifts.length) S.shifts = SHIFT_SEED.map(x => ({ ...x }));
+  SHIFT_SEED.forEach(x => { if (!S.shifts.some(y => y.id === x.id)) S.shifts.push({ ...x }); });
   if (!S.settings.v3){ if (S.settings.window === 60) S.settings.window = 90; S.settings.v3 = 1; }   // dispečer v praksi združuje ure v ~90 min oknu
   S.settings.google = Object.assign({ on:true, auto:true, traffic:false }, S.settings.google || {});
   S.settings.geocode = Object.assign({ on:true, auto:true }, S.settings.geocode || {});
   S.settings.tisk = Object.assign({ startnina:'', kmDec:1, voznik:true, od:'v_vozilu', dx:0, dy:0, sx:100, sy:100, fs:9 }, S.settings.tisk || {});
   S.geoFix = (S.geoFix && typeof S.geoFix === 'object') ? S.geoFix : {};
+  S.placeGeo = (S.placeGeo && typeof S.placeGeo === 'object') ? S.placeGeo : {};   // samodejno najdene točke ustanov in klinik: ključ -> [lat, lon, natančnost, čas, opis]
+  applyPlaceGeo();
   S.places = Array.isArray(S.places) ? S.places : defaultState().places;
   if (S.settings.windowFar == null) S.settings.windowFar = 180;   // oddaljeni cilji: skupna vožnja kljub večjemu razponu ur (glej Nastavitve → Izračun)
   if (S.settings.farMin == null) S.settings.farMin = 40;
@@ -189,17 +195,19 @@ function migratePatient(p){
   return p;
 }
 function cfgDoc(){
-  return J({ v:2, settings:S.settings, rules:S.rules, vehicles:S.vehicles, staff:S.staff, notices:S.notices, addrBook:S.addrBook, places:S.places,
+  return J({ v:2, settings:S.settings, rules:S.rules, vehicles:S.vehicles, staff:S.staff, notices:S.notices, addrBook:S.addrBook, places:S.places, shifts:S.shifts,
     coordOv:Object.entries(S.coordOv || {}).map(([n, c]) => ({ n, lat:c[0], lon:c[1] })),
-    geoFix:Object.entries(S.geoFix || {}).map(([k, c]) => ({ k, lat:c[0], lon:c[1], at:c[2] || '' })) });
+    geoFix:Object.entries(S.geoFix || {}).map(([k, c]) => ({ k, lat:c[0], lon:c[1], at:c[2] || '' })),
+    placeGeo:Object.entries(S.placeGeo || {}).map(([k, c]) => ({ k, lat:c[0], lon:c[1], prec:c[2] || '', at:c[3] || '', disp:c[4] || '' })) });
 }
 function applyCfg(d){
   const def = defaultState();
   S.settings = mergeDefaults(d.settings || {}, def.settings);
   S.rules = mergeDefaults(d.rules || {}, def.rules);
-  S.vehicles = d.vehicles || def.vehicles; S.staff = d.staff || []; S.notices = d.notices || []; S.addrBook = d.addrBook || []; S.places = d.places || def.places;
+  S.vehicles = d.vehicles || def.vehicles; S.staff = d.staff || []; S.notices = d.notices || []; S.addrBook = d.addrBook || []; S.places = d.places || def.places; S.shifts = Array.isArray(d.shifts) && d.shifts.length ? d.shifts : def.shifts;
   S.coordOv = {}; (d.coordOv || []).forEach(o => { S.coordOv[o.n] = [o.lat, o.lon]; });
   S.geoFix = {}; (d.geoFix || []).forEach(o => { if (o && o.k && isFinite(o.lat) && isFinite(o.lon)) S.geoFix[o.k] = [o.lat, o.lon, o.at || '']; });
+  S.placeGeo = {}; (d.placeGeo || []).forEach(o => { if (o && o.k && isFinite(o.lat) && isFinite(o.lon)) S.placeGeo[o.k] = [o.lat, o.lon, o.prec || '', o.at || '', o.disp || '']; });
   normalizeState();
 }
 function dayDoc(date){
@@ -231,7 +239,7 @@ const allDays = () => [...new Set([...Object.keys(S.rides), ...Object.keys(S.dut
 
 /* ---------- Sinhronizacija ---------- */
 const SY = { snap:{}, unsubs:[], runUnsubs:{}, cfgReady:false, patReady:false, dayReady:false, range:null, started:false, onRemote:null };
-const CFG_STAFF_KEYS = ['staff', 'notices', 'addrBook', 'coordOv', 'geoFix', 'rules', 'places'];   // enako kot pravila za cfg/main (dispečer)
+const CFG_STAFF_KEYS = ['staff', 'notices', 'addrBook', 'coordOv', 'geoFix', 'rules', 'places', 'placeGeo', 'shifts'];   // enako kot pravila za cfg/main (dispečer)
 async function flush(){
   if (!DB || !ME || !isStaffRole() || !SY.started) return;
   const jobs = [];

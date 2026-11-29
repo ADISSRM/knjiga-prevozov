@@ -20,6 +20,7 @@ function render(){
   else renderSettings();
   if (UI.modal) renderModal();
   MAP.mountAll(document);
+  if (isStaffRole()) PGEO.kick();
 }
 function rerender(){
   const y = window.scrollY, a = document.activeElement;
@@ -219,7 +220,12 @@ document.addEventListener('click', async e => {
     case 'gkeyClear': store.del('kp.gkey'); GOOGLE.forget(); UI.gTest = null; audit('google.kljuc.odstranjen', {}); toast('Ključ odstranjen s te naprave'); rerender(); break;
     case 'nsOpen': nsOpen(); break;
     case 'nsParse': { const m = UI.modal; if (m && m.type === 'nscan'){ nsSetText(m, m.text); renderModal(); } break; }
-    case 'nsBack': { const m = UI.modal; if (m && m.type === 'nscan'){ m.step = 'in'; m.err = ''; renderModal(); } break; }
+    case 'nsBack': { const m = UI.modal; if (m && m.type === 'nscan'){ m.step = 'in'; m.err = ''; m.manual = false; renderModal(); } break; }
+    case 'nsManual': { const m = UI.modal; if (m && m.type === 'nscan'){ m.manual = true; m.f = Object.assign({ mode:m.f.mode, vrsta:m.f.vrsta }, m.f); m.raw = m.raw || ''; m.match = null; m.usePid = ''; m.step = 'review'; m.err = ''; renderModal(); } break; }
+    case 'nsRetry': nsRetry(); break;
+    case 'nsTest': nsTest(); break;
+    case 'nsZoom': { const m = UI.modal; if (m && m.type === 'nscan'){ m.zoom = !m.zoom; renderModal(); } break; }
+    case 'nsReport': { const m = UI.modal; if (m && m.type === 'nscan' && m.rep) copyText(m.rep, 'Poročilo kopirano'); break; }
     case 'nsSave': nsSave(); break;
     case 'npOpen': npOpen(el.dataset.pid, el.dataset.id); break;
     case 'npPrint': npPrintGroup(el.dataset.k); break;
@@ -252,7 +258,7 @@ document.addEventListener('click', async e => {
     case 'usedNalog': { const p = patientById(UI.pid), n = p && (p.naloge || []).find(x => x.id === el.dataset.id); if (n){ n.porabljen = n.porabljen ? '' : todayStr(); save(); render(); } break; }
     case 'cancelNalog': { const p = patientById(UI.pid), n = p && (p.naloge || []).find(x => x.id === el.dataset.id); if (n){ n.preklican = !n.preklican; audit('nalog.preklic', { pid:p.id, preklican:n.preklican }); save(); render(); } break; }
     case 'delNalog': { if (el.dataset.arm){ const p = patientById(UI.pid); if (p){ p.naloge = p.naloge.filter(x => x.id !== el.dataset.id); Object.values(S.rides).forEach(arr => arr.forEach(r => { if (r.nalogId === el.dataset.id) r.nalogId = ''; })); audit('nalog.izbrisan', { pid:p.id }); save(); render(); } } else armBtn(el, 'Potrdi'); break; }
-    case 'closeModal': UI.modal = null; renderModal(); break;
+    case 'closeModal': if (UI.modal && UI.modal.type === 'nscan') nsRelease(UI.modal); UI.modal = null; renderModal(); break;
     case 'pvVariant': UI.modal.idx = +el.dataset.i; renderModal(); break;
     case 'copyVariant': copyText(UI.modal.variants[UI.modal.idx].text, 'Kopirano'); break;
     case 'copyLine': copyText(UI.modal.variants[UI.modal.idx].text.split('\n')[+el.dataset.i], 'Vrstica kopirana'); break;
@@ -272,6 +278,13 @@ document.addEventListener('click', async e => {
     case 'rmDuty': dutyList(UI.dDate).splice(+el.dataset.i, 1); save(); rerender(); break;
     case 'copyDuty': { const prev = S.duty[addDays(UI.dDate, -1)] || []; if (!prev.length){ toast('Prejšnji dan nima vpisanega osebja'); break; } let n = 0; prev.forEach(d => { if (addDuty(UI.dDate, d.name, d.team === 'pripravljenost' ? 'redna' : d.team)) n++; }); save(); rerender(); toast(n ? `Kopiranih ${n} zaposlenih` : 'Vsi so že vpisani'); break; }
     case 'copyPlan': copyText(planText(UI.dDate), 'Razpored kopiran'); break;
+    case 'applyReview': applyReview(); break;
+    case 'pgeoRun': PGEO.run({ force:el.dataset.force === '1' }); rerender(); break;
+    case 'pgeoClear': PGEO.clear(el.dataset.k); rerender(); break;
+    case 'copyNotifyAll': copyText(notifyText(UI.dDate), 'Obvestila kopirana'); break;
+    case 'copyNotifyTodo': copyText(notifyText(UI.dDate, x => !x.notified || x.changed), 'Obvestila kopirana'); break;
+    case 'copyNotify': { const x = readyInfo(UI.dDate).find(i => i.r.id === el.dataset.ride); if (x) copyText(notifyMsg(UI.dDate, x), 'Obvestilo kopirano'); break; }
+    case 'addStaffDuty': { const s = S.staff.find(x => norm(x.name) === norm(el.dataset.name)); if (addDuty(UI.dDate, el.dataset.name, s && s.team)){ save(); rerender(); toast('Dodan na delo: ' + el.dataset.name); } break; }
     case 'closeNotice': { const n = S.notices.find(x => x.id === el.dataset.id); if (n){ n.closed = true; if (!n.to || n.to > todayStr()) n.to = todayStr(); save(); render(); } break; }
     case 'delNotice': S.notices = S.notices.filter(x => x.id !== el.dataset.id); save(); render(); break;
     case 'setTab': UI.setTab = el.dataset.k; if (UI.setTab === 'varnost') loadAudit(); if (UI.setTab === 'uporabniki') loadRemoteUsers(); render(); break;
@@ -457,7 +470,8 @@ document.addEventListener('change', async e => {
   if (el.dataset.duty){ const i = +el.closest('[data-di]').dataset.di; const d = dutyList(UI.dDate)[i]; if (d){ d[el.dataset.duty] = el.dataset.duty === 'ot' ? (+el.value || 0) : el.value; save(); rerender(); } return; }
   if (el.dataset.act === 'daySplit'){ const d = UI.dDate, rr = S.dayRules[d] = S.dayRules[d] || {}; if (el.checked) rr.split = true; else delete rr.split; if (!Object.keys(rr).length) delete S.dayRules[d]; audit('pravila.dan', { datum:d, razdelitev:el.checked }); save(); rerender(); return; }
   if (el.dataset.act === 'vehToggle'){ const list = S.vehOff[UI.dDate] = S.vehOff[UI.dDate] || []; const i = list.indexOf(el.dataset.id); if (el.checked && i >= 0) list.splice(i, 1); if (!el.checked && i < 0) list.push(el.dataset.id); save(); rerender(); return; }
-  if (el.dataset.act === 'pin'){ const hit = rideById(UI.dDate, el.dataset.ride); if (hit){ hit.r.pin = el.value; save(); rerender(); } return; }
+  if (el.dataset.act === 'pin'){ const rid = String(el.dataset.ride).replace(/:ret$/, ''), hit = rideById(UI.dDate, rid); if (hit){ if (!el.value){ hit.r.pin = ''; save(); rerender(); } else { openReview(UI.dDate, rid, el.value); rerender(); } } return; }
+  if (el.dataset.act === 'notifyDone'){ setNotified(el.dataset.ride, el.dataset.ready, el.checked); return; }
   if (el.dataset.coord){ const [i, k] = el.dataset.coord.split('|').map(Number); const s = SETTLEMENTS[i]; const row = el.closest('tr'); const ins = $$('input', row); const lat = parseFloat(ins[0].value), lon = parseFloat(ins[1].value); if (!isFinite(lat) || !isFinite(lon)) return; if (lat === s.lat && lon === s.lon) delete S.coordOv[s.n]; else S.coordOv[s.n] = [lat, lon]; row.lastElementChild.innerHTML = S.coordOv[s.n] ? '<span class="chip accent">spremenjeno</span>' : ''; save(); return; }
   if (el.dataset.urole){ try { await DB.patch('users/' + el.dataset.urole, { set:{ role:el.value }, del:[], n:1 }); audit('uporabnik.vloga', { uid:el.dataset.urole, vloga:el.value }); toast('Vloga spremenjena'); } catch(err){ toast('Ni uspelo: ' + (err.code || err.message)); } loadRemoteUsers(); return; }
   if (el.dataset.uactive){ try { await DB.patch('users/' + el.dataset.uactive, { set:{ active:el.checked }, del:[], n:1 }); audit('uporabnik.aktiven', { uid:el.dataset.uactive, aktiven:el.checked }); toast(el.checked ? 'Račun aktiviran' : 'Račun onemogočen'); } catch(err){ toast('Ni uspelo: ' + (err.code || err.message)); } loadRemoteUsers(); return; }

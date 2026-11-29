@@ -213,6 +213,17 @@ function settlementPoint(s){ const o = S.coordOv[s.n]; return o ? { lat:o[0], lo
 /* ---------- Ustanove, klinike in lastne ustanove (S.places) ----------
    Klinika je cilj »UKC Ljubljana – Očesna klinika«: enaka točka kot bolnišnica (ali lastna koordinata), svoj ključ, čas pregleda (stay)
    in pot od vhoda do ambulante (extra). Ujemanje: najdaljše ujemajoče ime (bolnišnica + klinika) ima prednost pred samo bolnišnico. */
+/* Točke ustanov, ki jih je aplikacija sama poiskala v OpenStreetMap (S.placeGeo: ključ -> [lat, lon, natančnost, čas, opis]).
+   Prednost: ročno vpisana koordinata (Nastavitve → Ustanove in klinike) > najdena točka > vgrajena približna točka. Ključ je ime ustanove ali »ustanova – klinika«. */
+const POI_BASE_XY = new Map();
+const pgOf = k => { const g = (typeof S !== 'undefined' && S && S.placeGeo) ? S.placeGeo[k] : null; return g && typeof g[0] === 'number' && typeof g[1] === 'number' && isFinite(g[0]) && isFinite(g[1]) ? g : null; };
+function applyPlaceGeo(){
+  for (const p of POIS){
+    if (!POI_BASE_XY.has(p.n)) POI_BASE_XY.set(p.n, [p.lat, p.lon]);
+    const b = POI_BASE_XY.get(p.n), g = pgOf(p.n);
+    if (g && p !== BASE_POI){ p.lat = g[0]; p.lon = g[1]; p.geoPrec = g[2] || 'ustanova'; } else { p.lat = b[0]; p.lon = b[1]; delete p.geoPrec; }
+  }
+}
 const sepNorm = t => norm(t).replace(/[–—\-,\/.()]+/g, ' ').replace(/\s+/g, ' ').trim();
 let PL = { rev:-1, S:null, all:[], match:[] };
 function placeIndex(){
@@ -221,17 +232,17 @@ function placeIndex(){
   const parents = new Map(POIS.map(p => [p.n, p]));
   const all = [];
   ((S && S.places) || []).filter(x => !x.parent && x.n).forEach(x => {   // lastne ustanove
-    const la = num(x.lat), lo = num(x.lon);
-    const p = { n:x.n, al:[norm(x.n), ...(x.al || []).map(norm)], lat:la ?? BASE_POI.lat, lon:lo ?? BASE_POI.lon, sub:x.addr || 'ustanova', extra:num(x.extra), stay:num(x.stay), gq:x.addr ? x.n + ', ' + x.addr : x.n, custom:true, noCoord:la == null || lo == null, fixed:la != null && lo != null, id:x.id };
+    const pg = pgOf(x.n), la = num(x.lat) ?? (pg ? pg[0] : null), lo = num(x.lon) ?? (pg ? pg[1] : null);
+    const p = { n:x.n, al:[norm(x.n), ...(x.al || []).map(norm)], lat:la ?? BASE_POI.lat, lon:lo ?? BASE_POI.lon, sub:x.addr || 'ustanova', extra:num(x.extra), stay:num(x.stay), gq:x.addr ? x.n + ', ' + x.addr : x.n, custom:true, noCoord:la == null || lo == null, fixed:la != null && lo != null, id:x.id, geoPrec:num(x.lat) == null && pg ? pg[2] : '' };
     parents.set(p.n, p); all.push(p);
   });
   const clinics = [];
   ((S && S.places) || []).filter(x => x.parent && x.n).forEach(x => {
     const par = parents.get(x.parent); if (!par) return;
-    const la = num(x.lat), lo = num(x.lon);
+    const pg = pgOf(par.n + ' – ' + x.n), la = num(x.lat) ?? (pg ? pg[0] : null), lo = num(x.lon) ?? (pg ? pg[1] : null);
     clinics.push({ n:par.n + ' – ' + x.n, short:x.n, al:(x.al || []).map(norm), parent:par.n, parentAl:[norm(par.n), ...(par.al || [])], clinic:true,
       lat:la ?? par.lat, lon:lo ?? par.lon, sub:x.addr || par.sub, extra:num(x.extra) ?? par.extra ?? null, stay:num(x.stay), gq:[x.n, x.addr || par.gq || par.n].join(', '),
-      noCoord:la == null && !!par.noCoord, fixed:la != null && lo != null, id:x.id });
+      noCoord:la == null && !!par.noCoord, fixed:la != null && lo != null, id:x.id, geoPrec:num(x.lat) == null && pg ? pg[2] : '' });
   });
   const match = [], seen = new Map();
   clinics.forEach(c => { const b = sepNorm(c.short); seen.set(b, (seen.get(b) || 0) + 1); });
@@ -325,7 +336,7 @@ function suggestions(kind, raw){
     return out.slice(0, 8);
   }
   POIS.forEach(p => { const sc = Math.min(scoreOf(p.n), ...p.al.map(scoreOf)); if (sc < 9) push(p.n, p.sub, p.n, sc - (kind==='to'?0.5:0)); });
-  placeIndex().all.forEach(p => { const sc = Math.min(scoreOf(p.n), scoreOf(p.short || p.n), ...(p.al || []).map(scoreOf)); if (sc < 9) push(p.n, p.clinic ? 'klinika · ' + (p.sub || '') : p.sub, p.n, sc - (kind==='to'?0.7:0)); });
+  placeIndex().all.forEach(p => { const sc = Math.min(scoreOf(p.n), scoreOf(p.short || p.n), ...(p.al || []).map(scoreOf), scoreOf(p.sub || '') + 1.5); if (sc < 9) push(p.n, p.clinic ? 'klinika · ' + (p.sub || '') : p.sub, p.n, sc - (kind==='to'?0.7:0)); });
   S.addrBook.forEach(a => { const sc = scoreOf(a.t); if (sc < 9) push(a.t, 'že vpisan naslov', a.t, sc - 0.2); });
   if (ADDR.list.length){
     let c = 0;
