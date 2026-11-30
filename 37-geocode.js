@@ -189,12 +189,24 @@ const GEOC = (() => {
     }
     return null;
   }
+  /* Iskanje za urejevalnik točke (zemljevid): do 6 zadetkov katere koli natančnosti v krogu maxKm; uporabnik izbere pravega in ga po potrebi premakne. */
+  async function placeFind(q, near, maxKm){
+    const dLat = maxKm / 111, dLon = maxKm / (111 * Math.max(0.2, Math.cos(near.lat * Math.PI / 180)));
+    const list = await queue(() => http(searchPath(q, { cc:'si,hr', box:[near.lon - dLon, near.lat + dLat, near.lon + dLon, near.lat - dLat] })));
+    const out = [];
+    for (const x of list){
+      const lat = +x.lat, lon = +x.lon; if (!isFinite(lat) || !isFinite(lon)) continue;
+      out.push({ lat:+lat.toFixed(6), lon:+lon.toFixed(6), prec:classify(x), disp:String(x.display_name || '').slice(0, 160) }); if (out.length >= 6) break;
+    }
+    R.lastOk = Date.now(); setStatus('ok');
+    return out;
+  }
   const auto = () => enabled() && gs().auto !== false && Date.now() >= coolUntil;
   function clear(){ mem.clear(); neg.clear(); inflight.clear(); coolUntil = 0; setStatus('idle'); }
   /* Ob odjavi pozabi vse naslove iz pomnilnika (točke pacientov ostanejo samo v njihovem zapisu v bazi). */
   function forget(){ clear(); wait.length = 0; }
   const info = () => ({ configured:!!base(), on:enabled(), auto:auto(), status:R.status, err:R.err, calls:R.calls, errors:R.errors, cached:mem.size, queued:wait.length + (running ? 1 : 0), lastOk:R.lastOk, cooling:Math.max(0, coolUntil - Date.now()), host:(() => { try { return new URL(base()).host; } catch(e){ return ''; } })() });
-  Object.assign(R, { enabled, auto, resolve, analyse, classify, setFix, clearFix, hasFix, test, clear, forget, info, key, PREC, RANK, exactPrec, worst, searchPath, isPoint, dkm, placeSearch });
+  Object.assign(R, { enabled, auto, resolve, analyse, classify, setFix, clearFix, hasFix, test, clear, forget, info, key, PREC, RANK, exactPrec, worst, searchPath, isPoint, dkm, placeSearch, placeFind });
   return R;
 })();
 
@@ -216,9 +228,8 @@ const PGEO = (() => {
   function items(){
     const out = [];
     POIS.forEach(p => {
-      if (p === BASE_POI) return;                                  // točka postaje je nastavljena v aplikaciji
       const b = POI_BASE_XY.get(p.n) || [p.lat, p.lon];
-      out.push({ key:p.n, q:p.gq || p.n, near:{ lat:b[0], lon:b[1] }, km:p.n === 'KBC Zagreb' ? 25 : 12, what:'ustanova' });
+      out.push({ key:p.n, q:p.pq || p.gq || p.n, near:{ lat:b[0], lon:b[1] }, km:p.n === 'KBC Zagreb' ? 25 : 12, what:p === BASE_POI ? 'postaja' : 'ustanova' });
     });
     const places = ((typeof S !== 'undefined' && S && S.places) || []);
     const parents = new Map(POIS.map(p => [p.n, p]));
@@ -236,8 +247,8 @@ const PGEO = (() => {
   async function run(o = {}){
     if (st.running) return info();
     if (!GEOC.enabled() || (typeof ME !== 'undefined' && ME && !isStaffRole())) return info();
-    const todo = o.force ? items() : missing();
-    if (o.force) todo.forEach(i => tried.delete(i.key));
+    const todo = o.only ? items().filter(i => i.key === o.only) : o.force ? items().filter(i => { const g = pgOf(i.key); return !(g && g[2] === 'rocno'); }) : missing();   // ročno izbrane točke se nikoli ne prepišejo
+    if (o.force || o.only) todo.forEach(i => tried.delete(i.key));
     st.running = true; st.done = 0; st.total = todo.length; st.found = 0; st.miss = 0; st.err = '';
     let unsaved = 0;
     try {

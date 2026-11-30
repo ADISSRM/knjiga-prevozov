@@ -27,10 +27,10 @@ const BREZICE_STREETS = ['Cesta prvih borcev','Trg izgnancev','Cesta bratov Mila
 const DIA_DEFAULT = 'Dializni center Krško';   // privzeti dializni center (Nastavitve → Dializa ga lahko spremeni)
 const POIS = [
   { n:'SB Brežice – dializa', al:['sb brezice dializa','dializa sb brezice','dializa sbb'],dia:true, lat:45.903, lon:15.590, sub:'Dializni center', home:true, extra:3, gq:'Splošna bolnišnica Brežice, Brežice' },
-  { n:'SB Brežice', al:['sb brezice','bolnisnica brezice','splosna bolnisnica brezice','sb brez','sbb','sb b','nbo','interni oddelek','int ii','int i','int 1','int 2','s b b','kt','ct','itp'], lat:45.903, lon:15.590, sub:'Splošna bolnišnica Brežice', home:true, extra:3, gq:'Splošna bolnišnica Brežice, Brežice' },
+  { n:'SB Brežice', al:['sb brezice','bolnisnica brezice','splosna bolnisnica brezice','sb brez','sbb','sb b','nbo','interni oddelek','int ii','int i','int 1','int 2','s b b','kt','ct','itp'], lat:45.903, lon:15.590, sub:'Splošna bolnišnica Brežice', home:true, extra:3, gq:'Splošna bolnišnica Brežice, Brežice', pq:'Černelčeva cesta 15, 8250 Brežice' },
   /* »Dializa KK« v knjigi = dializni center v Krškem (Nefrodial; KK je krška registrska oznaka). Koordinate približne – preveri. */
   { n:'Dializni center Krško', al:['dializa','dializni center','dializa kk','kk dializa','dializa k k','nefrodial','nefrodial kk','nefrodial krsko','dializa krsko','dializni center krsko'],dia:true, lat:45.9585, lon:15.4905, sub:'Dializni center Krško (Nefrodial)', extra:3, gq:'Nefrodial dializni center Krško' },
-  { n:'ZD Brežice', al:['zd brezice','zdravstveni dom brezice','rp brezice','resevalna postaja','zd b'],ex:['zd'], lat:45.905, lon:15.589, sub:'Zdravstveni dom Brežice', home:true, extra:2, gq:'Zdravstveni dom Brežice, Brežice' },
+  { n:'ZD Brežice', al:['zd brezice','zdravstveni dom brezice','rp brezice','resevalna postaja','zd b'],ex:['zd'], lat:45.905, lon:15.589, sub:'Zdravstveni dom Brežice', home:true, extra:2, gq:'Zdravstveni dom Brežice, Brežice', pq:'Černelčeva cesta 8, 8250 Brežice' },
   { n:'ZD Krško', al:['zd krsko','zdravstveni dom krsko','zd kk','zdkk'], lat:45.959, lon:15.492, sub:'Zdravstveni dom Krško', extra:2, gq:'Zdravstveni dom Krško, Krško' },
   { n:'SB Novo mesto', al:['sb novo mesto','bolnisnica novo mesto','sb nm','sbnm'], lat:45.803, lon:15.170, sub:'Splošna bolnišnica Novo mesto', extra:5, gq:'Splošna bolnišnica Novo mesto, Novo mesto' },
   { n:'SB Celje', al:['sb celje','bolnisnica celje'], lat:46.237, lon:15.265, sub:'Splošna bolnišnica Celje', extra:5, gq:'Splošna bolnišnica Celje, Celje' },
@@ -93,6 +93,7 @@ const TOWNS = [
 
 /* Dializa: dopoldanska in popoldanska (čas v Nastavitve → Dializa). Stare skupine (D1, D2, SaD4, D3) se pri nalaganju pretvorijo. */
 const DIA_TERMS = { dop:'Dopoldanska', pop:'Popoldanska' };
+const DIA_LEAD = 90;   // dializna izmena brez vpisanega začetka začne toliko minut pred začetkom termina dialize (čas za vožnjo do prvega pacienta)
 const diaTermOf = v => (v === 'dop' || v === 'pop') ? v : (v === 'D2' || v === 'SaD4') ? 'pop' : v ? 'dop' : '';
 const DOW_LONG = ['nedelja','ponedeljek','torek','sreda','četrtek','petek','sobota'];
 const DOW_SHORT = ['ned','pon','tor','sre','čet','pet','sob'];
@@ -101,9 +102,10 @@ const MODES = { sede:'Sede', leze:'Leže', utila:'Utila', vzorci:'Vzorci' };   /
 const PMODES = { sede:'Sede', leze:'Leže', utila:'Utila' };       // načini prevoza pacienta (pacienti, nalogi)
 const VEH_VRSTE = { osebno:'Osebno vozilo', resevalni:'Reševalni kombi', transportni:'Transportni kombi' };
 const VEH_FN = { vse:'Vsi prevozi', dializa:'Primarno dializa (drugo po potrebi)', nn:'Primarno NN ekipa (kar največ uporabe)' };
-/* Izmene (Nastavitve → Izmene). Ure so prazne, dokler jih ne vpišeš (brez omejitve izmene); dia = dializni termin izmene. Dializna izmena prednostno vozi dializo svojega termina (D1, D3 dopoldne; D2, SaD4 popoldne, kot stare skupine). */
+/* Izmene (Nastavitve → Zaposleni → Izmene). Ure so prazne, dokler jih ne vpišeš (brez omejitve izmene); dia = dializni termin izmene: dop | pop | vse (dopoldne in popoldne, po potrebi).
+   Posadka z dializno izmeno PRVO opravi dializo svojega termina (prevoz tja ob začetku, nazaj ob koncu); po vrnitvi na postajo in med dializo vozi tudi druge paciente. D1, D3 dopoldne; D2, SaD4 popoldne (kot stare skupine); Sa: dializa po potrebi v obeh terminih. */
 const SHIFT_SEED = [
-  { id:'Sa', from:'', to:'', dia:'' }, { id:'SaD4', from:'', to:'', dia:'pop' }, { id:'D1', from:'', to:'', dia:'dop' }, { id:'D2', from:'', to:'', dia:'pop' }, { id:'D3', from:'', to:'', dia:'dop' }
+  { id:'Sa', from:'', to:'', dia:'vse' }, { id:'SaD4', from:'', to:'', dia:'pop' }, { id:'D1', from:'', to:'', dia:'dop' }, { id:'D2', from:'', to:'', dia:'pop' }, { id:'D3', from:'', to:'', dia:'dop' }
 ];
 /* Vozila ZD Brežice po tabelah na steni (fotografiji iz novembra 2026): oznaka, model, leto prve registracije, registrska oznaka, število sedežev/ležišč,
    dovoljeno število pacientov za prevoz (pac). kat: sanitetno | nenujno (nenujno reševalno) | oboje (nujno ali nenujno) | nujno | vuz (vozilo urgentnega zdravnika).

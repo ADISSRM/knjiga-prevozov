@@ -197,11 +197,11 @@ const ROUTE = (() => {
     if (pts.length < 2) return null;
     const k = pts.map(key).join('|');
     if (geoCache.has(k)) return geoCache.get(k);
-    const res = await http('/route/v1/driving/' + pts.map(p => p.lon.toFixed(5) + ',' + p.lat.toFixed(5)).join(';') + '?overview=simplified&geometries=geojson&steps=false');
+    const res = await http('/route/v1/driving/' + pts.map(p => p.lon.toFixed(5) + ',' + p.lat.toFixed(5)).join(';') + '?overview=full&geometries=geojson&steps=false');   // polna geometrija: črta sledi cesti (poenostavljena bi rezala ovinke in izgledala kot zračna črta)
     if (res.code !== 'Ok' || !res.routes || !res.routes[0]) throw new Error('OSRM: ' + (res.code || 'brez poti'));
     const r0 = res.routes[0];
     const out = { km:r0.distance / 1000, min:r0.duration / 60, coords:(r0.geometry && r0.geometry.coordinates) || [], pts };
-    geoCache.set(k, out); if (geoCache.size > 80) geoCache.delete(geoCache.keys().next().value);
+    geoCache.set(k, out); if (geoCache.size > 240) geoCache.delete(geoCache.keys().next().value);
     return out;
   }
   const pathCached = points => { const pts = points.filter(routable).filter((p, i, a) => !i || key(p) !== key(a[i - 1])); return geoCache.get(pts.map(key).join('|')) || null; };

@@ -351,7 +351,7 @@ function kmAuto(date){
 function dutyHTML(date){
   const duty = S.duty[date] || [], avail = availableVehicles(date);
   const onNames = new Set(duty.map(d => d.name));
-  const chips = S.staff.map(s => `<button type="button" class="chip toggle" data-act="toggleStaff" data-id="${s.id}" aria-pressed="${onNames.has(s.name)}">${esc(s.name)}${s.team === 'NN' ? ' · NN' : ''}</button>`).join('');
+  const chips = S.staff.map(s => `<button type="button" class="chip toggle" data-act="toggleStaff" data-id="${s.id}" aria-pressed="${onNames.has(s.name)}">${esc(s.name)}${s.team === 'NN' ? ' · NN' : ''}${s.izm ? ' · ' + esc(s.izm) : ''}</button>`).join('');
   const otOpts = [[0, 'Nadure: brez'], [30, 'Nadure do 30 min'], [60, 'Nadure do 1 h'], [120, 'Nadure do 2 h'], [180, 'Nadure do 3 h'], [240, 'Nadure do 4 h']];
   const items = duty.map((d, i) => { const st = staffOfDuty(d), vn = d.vehicleId && vehById(d.vehicleId), sum = ['Izmena' + (d.izm ? ' ' + d.izm : '') + (d.from ? ' ' + d.from + (d.to ? '–' + d.to : '') : ''), vn ? vn.name : '', +d.ot ? 'nadure' : ''].filter(Boolean).join(' · '); return `<div class="duty-item" data-di="${i}">
       <div class="dn">${esc(d.name)}</div><button type="button" class="icon-btn" data-act="rmDuty" data-i="${i}" aria-label="Odstrani ${esc(d.name)}">${IC.x}</button>
@@ -359,8 +359,8 @@ function dutyHTML(date){
         <select data-duty="team" aria-label="Ekipa"><option value="redna" ${d.team==='redna'?'selected':''}>Redna ekipa</option><option value="NN" ${d.team==='NN'?'selected':''}>NN ekipa</option><option value="pripravljenost" ${d.team==='pripravljenost'?'selected':''}>Pripravljenost</option></select>
         <select data-duty="role" aria-label="Vloga"><option value="voznik" ${!['spremljevalec','student','dijak'].includes(d.role)?'selected':''}>Voznik</option><option value="spremljevalec" ${d.role==='spremljevalec'?'selected':''}>Spremljevalec</option><option value="student" ${d.role==='student'?'selected':''}>Študent</option><option value="dijak" ${d.role==='dijak'?'selected':''}>Dijak</option></select>
       </div>
+      <div class="izm" role="group" aria-label="Izmena"><span class="mini">Izmena</span>${[{ id:'', dia:'' }, ...(S.shifts || [])].map(x => `<button type="button" class="chip toggle" data-act="setIzm" data-i="${i}" data-v="${esc(x.id)}" aria-pressed="${(d.izm || '') === x.id}" title="${esc(x.id ? shiftLabel(x) : 'Brez izmene: ni dializne izmene, ure po začetku in koncu spodaj')}">${esc(x.id || 'brez')}</button>`).join('')}</div>
       <details class="more"><summary>${esc(sum)}</summary><div class="dsel">
-        <select data-duty="izm" aria-label="Izmena"><option value="">Izmena: brez</option>${(S.shifts || []).map(x => `<option value="${esc(x.id)}" ${d.izm === x.id ? 'selected' : ''}>${esc(x.id)}${x.from || x.to ? ' (' + (x.from || '') + '–' + (x.to || '') + ')' : ''}${x.dia ? ' · dializa ' + (x.dia === 'dop' ? 'dop.' : 'pop.') : ''}</option>`).join('')}</select>
         <label class="mini">Začetek izmene<input type="time" data-duty="from" value="${esc(d.from||'')}" title="Prazno = izmena ni omejena"></label>
         <label class="mini">Konec izmene<input type="time" data-duty="to" value="${esc(d.to||'')}" title="Prazno = začetek + ${S.rules.shiftHours} h (če je vpisan začetek)"></label>
         <select data-duty="vehicleId" aria-label="Vozilo"><option value="">Vozilo: samodejno</option>${avail.map(v => `<option value="${v.id}" ${d.vehicleId===v.id?'selected':''}>${esc(v.name)}</option>`).join('')}</select>
@@ -370,7 +370,7 @@ function dutyHTML(date){
     <div class="card-head" style="margin:0"><h3>Zaposleni na delu</h3><span class="chip mono">${duty.length}</span></div>
     ${chips ? `<div class="row" style="gap:6px">${chips}</div>` : '<div class="hint">Seznam zaposlenih dodaš v Nastavitve → Zaposleni ali kar spodaj.</div>'}
     ${items || '<div class="empty-state" style="padding:14px">Še nihče ni vpisan za ta dan.</div>'}
-    <form class="row" data-form="addDuty" style="flex-wrap:nowrap"><input type="text" name="name" placeholder="Ime novega zaposlenega" list="staffList" aria-label="Ime zaposlenega" autocomplete="off"><button class="btn primary" type="submit">Dodaj</button></form>
+    <form class="row" data-form="addDuty" style="flex-wrap:nowrap"><input type="text" name="name" placeholder="Ime novega zaposlenega" list="staffList" aria-label="Ime zaposlenega" autocomplete="off"><select name="izm" style="width:auto" aria-label="Izmena novega zaposlenega"><option value="">Izmena</option>${(S.shifts || []).map(x => `<option value="${esc(x.id)}">${esc(shiftLabel(x))}</option>`).join('')}</select><button class="btn primary" type="submit">Dodaj</button></form>
     <label class="check"><input type="checkbox" data-act="daySplit" ${S.dayRules[date] && S.dayRules[date].split ? 'checked' : ''}> Ekipa se razdeli na 2 voznika (vsak v svojem vozilu)</label>
     <div class="row"><button type="button" class="btn sm" data-act="copyDuty">${IC.copy} Kopiraj osebje od prejšnjega dne</button></div>
     <details class="hintdet"><summary>Pravila ekip</summary><p class="hint">NN ekipa ima 2 reševalca: voznik in spremljevalec (samodejno). Leže pacient vedno potrebuje voznika + spremljevalca in vozilo z nosili. Študent in dijak sta dodatna pomočnika. Posadka dialize lahko po koncu dialize prevaža tudi sede paciente.</p></details>
@@ -457,19 +457,27 @@ function tripMapHTML(c, t){
     + ` ${MAP_HOW} Kvadrat = postaja ali prejšnji cilj, polni krog = izstop, številke = vrstni red postankov (klik na postanek v seznamu ga pokaže na zemljevidu).${MAP.tilesOn() ? '' : ' Podlaga zemljevida je izklopljena (Nastavitve → Izračun).'}`;
   return MAP.html(key, { routes:[tripRoute(t, g, col)], pins }, { legend, label:'Zemljevid poti vožnje, ' + c.vehicle.name });
 }
-/* Zemljevid dneva: vse vožnje vseh vozil na enem zemljevidu; barva = vozilo */
+/* Zemljevid dneva: vse vožnje vseh vozil na enem zemljevidu; barva = vozilo. Črte sledijo cestam (geometrija OSRM); samo kjer poti ni mogoče naložiti, je črtkana orientacijska črta. */
+const DAYMAP = { tag:'', fail:new Map(), tries:0, timer:0 };
+const wpKey = wp => wp.filter(ROUTE.routable).map(ROUTE.key).join('|');
+/* vrnitev posadke na postajo po zadnji vožnji */
+function homeWaypoints(c){
+  const t = c.trips[c.trips.length - 1]; if (!t || !t.stopsAbs.length) return null;
+  const last = t.stopsAbs[t.stopsAbs.length - 1].pt, b = BASE_POINT_G();
+  if (!geoOk(last) || !geoOk(b) || (Math.abs(last.lat - b.lat) < 1e-4 && Math.abs(last.lon - b.lon) < 1e-4)) return null;
+  return [last, b];
+}
 function dayMapSpec(date, plan){
-  const hide = UI.dayHide || (UI.dayHide = {}), routes = [], pins = []; let total = 0, have = 0, km = 0;
+  const hide = UI.dayHide || (UI.dayHide = {}), routes = [], pins = []; let total = 0, have = 0, km = 0, fail = 0;
+  const add = (wp, col) => { const g = ROUTE.pathCached(wp); total++; if (g){ have++; km += g.km; } else if (DAYMAP.fail.has(wpKey(wp))) fail++; routes.push({ coords:g && g.coords.length > 1 ? g.coords : wp.filter(geoOk).map(p => [p.lon, p.lat]), color:col, est:!g }); };
   plan.crews.filter(c => c.trips.length && !hide[c.vehicle.id]).forEach(c => {
     const col = crewColor(c);
-    c.trips.forEach((t, ti) => {
-      const g = ROUTE.pathCached(tripWaypoints(t)); total++; if (g){ have++; km += g.km; }
-      routes.push(tripRoute(t, g, col)); pins.push(...tripPins(c, t, col, c.vehicle.id + ':' + ti + ':', true));
-    });
+    c.trips.forEach((t, ti) => { add(tripWaypoints(t), col); pins.push(...tripPins(c, t, col, c.vehicle.id + ':' + ti + ':', true)); });
+    const hw = homeWaypoints(c); if (hw) add(hw, col);   // vrnitev na postajo
   });
-  return { spec:{ routes, pins }, total, have, km };
+  return { spec:{ routes, pins }, total, have, km, fail, err:[...DAYMAP.fail.values()][0] || '' };
 }
-const dayMapLegend = (d, busy) => d.total ? `${d.have === d.total ? `Vse vožnje (${d.total}) po cestah` : busy ? `Nalagam poti po cestah: ${d.have}/${d.total} …` : `${d.have} od ${d.total} vožnj po cestah, ostalo je črtkano (orientacijsko)`}${d.have ? ` · skupaj ${d.km.toFixed(0)} km (brez vožnje do prvega postanka)` : ''}. ${MAP_HOW} Številke so št. prevozov v knjigi; krog = pobere, poln krog = izstop, kvadrat = postaja.` : 'Ni vožnj za prikaz.';
+const dayMapLegend = (d, busy) => d.total ? `${d.have === d.total ? `Vse vožnje (${d.total}) po cestah` : busy ? `Nalagam poti po cestah: ${d.have}/${d.total} …` : `${d.have} od ${d.total} vožnj po cestah, ostalo je črtkano (samo orientacija, ne cesta)`}${d.have ? ` · skupaj ${d.km.toFixed(0)} km po cestah, z vrnitvijo na postajo` : ''}.${!busy && d.fail ? ` <b>Poti za ${d.fail} ${d.fail === 1 ? 'vožnjo' : 'vožnj'} ni bilo mogoče naložiti</b>${d.err ? ' (' + esc(d.err) + ')' : ''}. <button type="button" class="btn sm" data-act="dayMapRetry">Poskusi znova</button>` : ''} ${MAP_HOW} Številke so št. prevozov v knjigi; krog = pobere, poln krog = izstop, kvadrat = postaja.` : 'Ni vožnj za prikaz.';
 function dayMapCard(date, plan){
   const open = !!UI.sect.daymap, crews = plan.crews.filter(c => c.trips.length);
   if (!crews.length) return '';
@@ -481,21 +489,23 @@ function dayMapCard(date, plan){
   }
   return `<details class="card card-pad sect" data-sect="daymap" ${open ? 'open' : ''}><summary><h3>Zemljevid dneva</h3><span class="chip">${crews.length} ${crews.length === 1 ? 'vozilo' : 'vozil'} · ${crews.reduce((n, c) => n + c.trips.length, 0)} vožnj</span></summary>${body}</details>`;
 }
-let DAYMAP_TAG = '';
-/* poti po cestah za zemljevid dneva se naložijo po eno in sproti osvežijo zemljevid (brez ponovnega izrisa strani) */
-async function loadDayPaths(date){
+/* poti po cestah za zemljevid dneva se naložijo po eno in sproti osvežijo zemljevid (brez ponovnega izrisa strani); neuspele se po nekaj sekundah samodejno poskusijo še dvakrat, nato gumb »Poskusi znova« */
+async function loadDayPaths(date, force){
   if (!ROUTE.enabled()) return;
   const plan = computePlan(date), tag = date + '#' + rev + '#' + ROUTE.version;
-  if (DAYMAP_TAG === tag) return; DAYMAP_TAG = tag;
-  const todo = []; plan.crews.forEach(c => c.trips.forEach(t => { const wp = tripWaypoints(t); if (!ROUTE.pathCached(wp)) todo.push(wp); }));
-  if (!todo.length) return;
+  if (!force && DAYMAP.tag === tag) return;
+  if (DAYMAP.tag !== tag){ DAYMAP.tries = 0; DAYMAP.fail.clear(); } DAYMAP.tag = tag; clearTimeout(DAYMAP.timer);
+  const todo = []; plan.crews.forEach(c => { c.trips.forEach(t => todo.push(tripWaypoints(t))); const hw = homeWaypoints(c); if (hw) todo.push(hw); });
+  const need = todo.filter(wp => !ROUTE.pathCached(wp));
+  if (!need.length) return;
   UI.dayBusy = true;
   const upd = () => { if (UI.view !== 'dispecer' || UI.dDate !== date || !UI.sect.daymap) return false; const d = dayMapSpec(date, plan); MAP.update('day|' + date, d.spec); const lg = document.querySelector('.imap[data-map="day|' + date + '"]'); const rl = lg && lg.parentElement.querySelector('.rleg'); if (rl) rl.innerHTML = dayMapLegend(d, UI.dayBusy); return true; };
-  for (const wp of todo){
-    try { await ROUTE.path(wp); } catch(e){}
-    if (!upd()){ DAYMAP_TAG = ''; break; }
+  for (const wp of need){
+    try { await ROUTE.path(wp); DAYMAP.fail.delete(wpKey(wp)); } catch(e){ const m = String((e && e.message) || e); DAYMAP.fail.set(wpKey(wp), (/failed to fetch|networkerror|load failed|abort/i.test(m) ? 'ni povezave s strežnikom za poti' : m).slice(0, 90)); }
+    if (!upd()){ DAYMAP.tag = ''; UI.dayBusy = false; return; }
   }
   UI.dayBusy = false; upd();
+  if (need.some(wp => !ROUTE.pathCached(wp)) && DAYMAP.tries < 2){ DAYMAP.tries++; DAYMAP.timer = setTimeout(() => { DAYMAP.fail.clear(); loadDayPaths(date, true); }, 6000 * DAYMAP.tries); }
 }
 function stopRow(c, t, s, L, prev){
   const ppl = (s.people || []).filter(Boolean);
@@ -740,7 +750,7 @@ function placesTab(){
     <td>${pl(i, 'n', p.n, { label:'Ime klinike ali ustanove', ph:'npr. Očesna klinika' })}</td><td>${pl(i, 'al', (p.al || []).join(', '), { label:'Druga imena', ph:'oči, ocesna' })}</td>
     <td>${pl(i, 'addr', p.addr, { label:'Naslov (za Google)', ph:'ulica, kraj' })}</td>
     <td class="coord">${pl(i, 'stay', p.stay, { num:1, label:'Čakanje na pregled v minutah', ph:'min' })}</td><td class="coord">${pl(i, 'extra', p.extra, { num:1, label:'Pot do ambulante v minutah', ph:'min' })}</td>
-    <td><details class="menu"><summary class="btn sm ghost">Točka</summary><div class="menupop"><label class="mini">Širina (lat)${pl(i, 'lat', p.lat, { label:'Širina' })}</label><label class="mini">Dolžina (lon)${pl(i, 'lon', p.lon, { label:'Dolžina' })}</label><span class="hint">Prazno = točka ustanove.</span></div></details></td>
+    <td><details class="menu right"><summary class="btn sm" title="Točka ustanove: izberi jo na zemljevidu ali vpiši koordinate">Točka</summary><div class="menupop"><label class="mini">Širina (lat)${pl(i, 'lat', p.lat, { label:'Širina' })}</label><label class="mini">Dolžina (lon)${pl(i, 'lon', p.lon, { label:'Dolžina' })}</label><span class="hint">Prazno = točka ustanove.</span>${p.n ? `<button type="button" class="btn sm" data-act="placePick" data-k="${esc(p.parent ? p.parent + ' – ' + p.n : p.n)}">Izberi na zemljevidu</button>` : ''}</div></details></td>
     <td><button type="button" class="icon-btn" data-act="delPlace" data-i="${i}" aria-label="Izbriši ${esc(p.n)}">${IC.x}</button></td></tr>`).join('');
   return `<div class="stack"><div class="card card-pad stack"><div class="card-head" style="margin:0"><h3>Klinike, ambulante in druge ustanove</h3><div class="row" style="gap:6px"><button type="button" class="btn sm primary" data-act="addPlace" data-k="clinic">${IC.plus} Dodaj kliniko</button><button type="button" class="btn sm" data-act="addPlace" data-k="inst">${IC.plus} Dodaj ustanovo</button></div></div>
       <div class="banner"><span>${IC.info}</span><div>Vpiši »UKC Ljubljana – Očesna klinika« ali samo »očesna klinika« in aplikacija ve, kam voziti, kako dolgo traja pregled in koliko hoje je od vhoda do ambulante. <b>Čakanje na pregled</b>: če pacient potrebuje pregled, reševalec počaka in ga odpelje nazaj; razpored to upošteva (prevoz nazaj se ne vpisuje posebej). <b>Naslov</b> se uporabi za natančen izračun kilometrov z Googlom: začetni naslovi so predlogi, preveri jih.</div></div>
@@ -794,7 +804,7 @@ function renderSettings(){
   } else if (T === 'zaposleni'){
     body = `<div class="stack">${shiftsCard()}<div class="card card-pad stack"><div class="card-head" style="margin:0"><h3>Zaposleni</h3></div>
       <form class="row" data-form="addStaff" style="flex-wrap:nowrap"><input type="text" name="name" placeholder="Ime in priimek" aria-label="Ime zaposlenega" required autocomplete="off"><select name="team" style="width:auto" aria-label="Ekipa"><option value="redna">Redna ekipa</option><option value="NN">NN ekipa</option></select><button class="btn primary" type="submit">Dodaj</button></form>
-      ${S.staff.length ? `<div class="tablewrap"><table class="edtable"><thead><tr><th>Ime in priimek</th><th>Privzeta ekipa</th><th>Račun za aplikacijo posadke</th><th></th></tr></thead><tbody>${S.staff.map((s, i) => `<tr><td>${field(`staff.${i}.name`, s.name, { label:'Ime' })}${s.demo ? ' <span class="chip warn">PRIMER</span>' : ''}</td><td><select data-path="staff.${i}.team" aria-label="Ekipa"><option value="redna" ${s.team==='redna'?'selected':''}>Redna</option><option value="NN" ${s.team==='NN'?'selected':''}>NN</option></select></td><td><select data-path="staff.${i}.userId" aria-label="Račun">${accountOptions(s.userId)}</select></td><td><button type="button" class="icon-btn" data-act="delStaff" data-i="${i}" aria-label="Izbriši">${IC.x}</button></td></tr>`).join('')}</tbody></table></div>
+      ${S.staff.length ? `<div class="tablewrap"><table class="edtable"><thead><tr><th>Ime in priimek</th><th>Privzeta ekipa</th><th>Običajna izmena</th><th>Račun za aplikacijo posadke</th><th></th></tr></thead><tbody>${S.staff.map((s, i) => `<tr><td>${field(`staff.${i}.name`, s.name, { label:'Ime' })}${s.demo ? ' <span class="chip warn">PRIMER</span>' : ''}</td><td><select data-path="staff.${i}.team" aria-label="Ekipa"><option value="redna" ${s.team==='redna'?'selected':''}>Redna</option><option value="NN" ${s.team==='NN'?'selected':''}>NN</option></select></td><td><select data-path="staff.${i}.izm" aria-label="Običajna izmena"><option value="">brez</option>${(S.shifts || []).map(x => `<option value="${esc(x.id)}" ${s.izm === x.id ? 'selected' : ''}>${esc(x.id)}</option>`).join('')}</select></td><td><select data-path="staff.${i}.userId" aria-label="Račun">${accountOptions(s.userId)}</select></td><td><button type="button" class="icon-btn" data-act="delStaff" data-i="${i}" aria-label="Izbriši">${IC.x}</button></td></tr>`).join('')}</tbody></table></div>
       <p class="hint" style="margin:0">Zaposlenega poveži z računom (Nastavitve → Uporabniki), da bo po »Objavi razpored« videl svoje prevoze v aplikaciji in javljal korake.</p>` : '<div class="empty-state">Še ni zaposlenih. Dodani zaposleni se v Dispečerju izberejo z enim dotikom.</div>'}
       <details class="stimp" ${S.staff.length ? '' : 'open'}><summary><b>Uvozi seznam zaposlenih</b></summary>
         <form class="stack" data-form="importStaff" style="gap:8px;margin-top:8px">
@@ -810,7 +820,7 @@ function renderSettings(){
   } else if (T === 'dializa'){
     body = diaTab();
   } else if (T === 'ustanove'){
-    body = `<div class="stack">${pgeoCard()}${placesTab()}</div>`;
+    body = `<div class="stack">${stationCard()}${placesTab()}${pgeoCard()}</div>`;
   } else if (T === 'tisk'){
     body = tiskCard();
   } else if (T === 'planiranje'){

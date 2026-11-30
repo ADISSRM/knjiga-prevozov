@@ -45,13 +45,13 @@ window.addEventListener('hashchange', () => { const v = (location.hash || '').sl
 
 /* ---------- Izvedba akcij ---------- */
 const dutyList = date => (S.duty[date] = S.duty[date] || []);
-function addDuty(date, name, team){
+function addDuty(date, name, team, izm){
   const list = dutyList(date); if (list.some(d => norm(d.name) === norm(name))) return false;
   const standby = isStandby(date);
   const tm = standby ? 'pripravljenost' : (team || 'redna');
   const nV = list.filter(d => d.team === tm && d.role !== 'spremljevalec' && !isHelperRole(d.role)).length, nE = list.filter(d => d.team === tm && d.role === 'spremljevalec').length;
   const st = S.staff.find(s => norm(s.name) === norm(name));
-  list.push({ id:uid(), name:name.trim(), staffId:st ? st.id : '', team: standby ? 'pripravljenost' : (team || 'redna'), role: (tm === 'NN' || tm === 'pripravljenost') && nV > nE ? 'spremljevalec' : 'voznik', from:'', to:'', ot:0, vehicleId:'' });
+  list.push({ id:uid(), name:name.trim(), staffId:st ? st.id : '', team: standby ? 'pripravljenost' : (team || 'redna'), role: (tm === 'NN' || tm === 'pripravljenost') && nV > nE ? 'spremljevalec' : 'voznik', izm:(S.shifts || []).some(x => x.id === (izm || (st && st.izm))) ? (izm || st.izm) : '', from:'', to:'', ot:0, vehicleId:'' });
   return true;
 }
 function setPath(path, el){
@@ -274,9 +274,17 @@ document.addEventListener('click', async e => {
       rerender(); break; }
     case 'reassign': { const hit = rideById(date, el.dataset.id); if (hit){ hit.r.status = 'nova'; hit.r.pin = ''; hit.r.runKey = ''; save(); toast('Prevoz je vrnjen v razpored. Objavi razpored znova.'); rerender(); } break; }
     case 'toggleStaffDummy': break;
-    case 'toggleStaff': { const s = S.staff.find(x => x.id === el.dataset.id); if (!s) break; const list = dutyList(UI.dDate); const i = list.findIndex(d => norm(d.name) === norm(s.name)); if (i >= 0) list.splice(i, 1); else addDuty(UI.dDate, s.name, s.team); save(); rerender(); break; }
+    case 'toggleStaff': { const s = S.staff.find(x => x.id === el.dataset.id); if (!s) break; const list = dutyList(UI.dDate); const i = list.findIndex(d => norm(d.name) === norm(s.name)); if (i >= 0) list.splice(i, 1); else addDuty(UI.dDate, s.name, s.team, s.izm); save(); rerender(); break; }
+    case 'setIzm': { const d = dutyList(UI.dDate)[+el.dataset.i]; if (d){ d.izm = el.dataset.v || ''; save(); rerender(); } break; }
+    case 'delShift': { const x = S.shifts[+el.dataset.i]; if (x && !SHIFT_SEED.some(y => y.id === x.id)){ S.shifts.splice(+el.dataset.i, 1); Object.values(S.duty).forEach(l => (l || []).forEach(d => { if (d.izm === x.id) d.izm = ''; })); S.staff.forEach(s => { if (s.izm === x.id) s.izm = ''; }); save(); rerender(); } break; }
+    case 'placePick': openPlacePick(el.dataset.k); break;
+    case 'placeUse': placeUse(el.dataset.i); break;
+    case 'placeSave': placeSave(); break;
+    case 'placeReset': placeReset(); break;
+    case 'pgeoOne': PGEO.run({ only:el.dataset.k }).then(() => { const g = pgOf(el.dataset.k); toast(g ? 'Točka najdena: preveri jo na zemljevidu' : 'Naslova ni bilo mogoče najti: izberi točko na zemljevidu'); rerender(); }); rerender(); break;
+    case 'dayMapRetry': { DAYMAP.fail.clear(); DAYMAP.tries = 0; DAYMAP.tag = ''; try { ROUTE.retry(); } catch(e){} loadDayPaths(UI.dDate, true); break; }
     case 'rmDuty': dutyList(UI.dDate).splice(+el.dataset.i, 1); save(); rerender(); break;
-    case 'copyDuty': { const prev = S.duty[addDays(UI.dDate, -1)] || []; if (!prev.length){ toast('Prejšnji dan nima vpisanega osebja'); break; } let n = 0; prev.forEach(d => { if (addDuty(UI.dDate, d.name, d.team === 'pripravljenost' ? 'redna' : d.team)) n++; }); save(); rerender(); toast(n ? `Kopiranih ${n} zaposlenih` : 'Vsi so že vpisani'); break; }
+    case 'copyDuty': { const prev = S.duty[addDays(UI.dDate, -1)] || []; if (!prev.length){ toast('Prejšnji dan nima vpisanega osebja'); break; } let n = 0; prev.forEach(d => { if (addDuty(UI.dDate, d.name, d.team === 'pripravljenost' ? 'redna' : d.team, d.izm)) n++; }); save(); rerender(); toast(n ? `Kopiranih ${n} zaposlenih` : 'Vsi so že vpisani'); break; }
     case 'copyPlan': copyText(planText(UI.dDate), 'Razpored kopiran'); break;
     case 'applyReview': applyReview(); break;
     case 'pgeoRun': PGEO.run({ force:el.dataset.force === '1' }); rerender(); break;
@@ -576,7 +584,9 @@ document.addEventListener('submit', async e => {
       const i2 = $('#quickIn'); if (i2) i2.focus();
       toast(`Vpisano (št. ${rideById(UI.date, r.id).nr}): ${r.name || r.to || r.from}${r.time ? ' ob ' + r.time : ''}`);
     }
-    else if (kind === 'addDuty'){ const name = (fd.get('name') || '').trim(); if (!name) return; if (!S.staff.some(s => norm(s.name) === norm(name))) S.staff.push({ id:uid(), name, team:'redna', userId:'' }); addDuty(UI.dDate, name, (S.staff.find(s => norm(s.name) === norm(name)) || {}).team); save(); rerender(); }
+    else if (kind === 'addDuty'){ const name = (fd.get('name') || '').trim(); if (!name) return; if (!S.staff.some(s => norm(s.name) === norm(name))) S.staff.push({ id:uid(), name, team:'redna', userId:'' }); addDuty(UI.dDate, name, (S.staff.find(s => norm(s.name) === norm(name)) || {}).team, fd.get('izm') || ''); save(); rerender(); }
+    else if (kind === 'placeSearch'){ placeSearchGo(fd.get('q')); }
+    else if (kind === 'addShift'){ const id = String(fd.get('id') || '').trim().replace(/\s+/g, '').slice(0, 12); if (!id) return; if ((S.shifts || []).some(x => x.id.toLowerCase() === id.toLowerCase())){ toast('Izmena »' + id + '« že obstaja'); return; } S.shifts.push({ id, from:'', to:'', dia:'' }); save(); rerender(); toast('Izmena »' + id + '« dodana: nastavi ure in dializo v tabeli'); }
     else if (kind === 'addNotice'){ S.notices.push({ id:uid(), vehicleId:fd.get('vehicleId'), tip:fd.get('tip'), from:fd.get('from'), to:fd.get('to') || '', note:(fd.get('note') || '').trim(), closed:false }); save(); render(); toast('Posebnost dodana'); }
     else if (kind === 'diaAdd'){ const p = patientById(fd.get('pid')); if (!p){ toast('Izberi pacienta'); return; } p.dt = { t:fd.get('t') === 'pop' ? 'pop' : 'dop', d:[1, 3, 5] }; save(); rerender(); toast(`${p.name}: dodan na dializo (pon, sre, pet). Popravi dneve po potrebi.`); }
     else if (kind === 'addStaff'){ const name = (fd.get('name') || '').trim(); if (name){ S.staff.push({ id:uid(), name, team:fd.get('team'), userId:'' }); save(); rerender(); } }

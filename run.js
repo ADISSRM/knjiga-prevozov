@@ -4,7 +4,7 @@
 const vm = require('vm'), assert = require('assert'), path = require('path');
 const { load } = require('./load.js'), { createMock } = require('./mock-osrm.js'), { createGoogleMock } = require('./mock-google.js'), { createNominatimMock } = require('./mock-nominatim.js');
 const SRC = path.join(__dirname, '..', 'src') + path.sep;
-const FILES = ['20-data.js', '30-core.js', '35-db.js', '37-geocode.js', '38-routing.js', '39-google.js', '40-planner.js', '45-pacienti.js', '46-nalogscan.js', '47-nalogprint.js', '48-bookprint.js', '49-bookscan.js', '54-quick.js'].map(f => SRC + f);
+const FILES = ['20-data.js', '30-core.js', '35-db.js', '37-geocode.js', '38-routing.js', '39-google.js', '40-planner.js', '45-pacienti.js', '46-nalogscan.js', '47-nalogprint.js', '48-bookprint.js', '49-bookscan.js', '54-quick.js', '58-placeui.js'].map(f => SRC + f);
 const URLS = { url:'https://osrm.test', fallback:['https://osrm2.test'] };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const DATE = '2026-11-10';   // torek
@@ -1158,7 +1158,7 @@ test('Avto 17 (namen »Primarno NN ekipa«): NN ekipa dobi to vozilo, druge ekip
 });
 test('izmene Sa, SaD4, D1, D2, D3: privzete v nastavitvah; izmena pri zaposlenem določi začetek, konec in dializni termin posadke', () => {
   const t = boot(); assert.deepStrictEqual(t.js(`S.shifts.map(x => x.id)`), ['Sa', 'SaD4', 'D1', 'D2', 'D3']);
-  assert.deepStrictEqual(t.js(`S.shifts.map(x => x.dia)`), ['', 'pop', 'dop', 'pop', 'dop']);
+  assert.deepStrictEqual(t.js(`S.shifts.map(x => x.dia)`), ['vse', 'pop', 'dop', 'pop', 'dop']);
   day(t, { vehicles:['v13'], duty:[{ name:'A', team:'redna', role:'voznik', izm:'D2' }], rides:[R12('P0', 'Dobova 10', 'SB Brežice', '14:00')] });
   t.ev(`S.shifts.find(x => x.id === 'D2').from = '12:00'; S.shifts.find(x => x.id === 'D2').to = '20:00'; rev++; PLAN_CACHE.clear();`);
   const c = S12(t).crews[0];
@@ -1166,6 +1166,105 @@ test('izmene Sa, SaD4, D1, D2, D3: privzete v nastavitvah; izmena pri zaposlenem
   t.ev(`S.duty['${DATE}'][0].to = '18:00'; rev++; PLAN_CACHE.clear();`);
   assert.strictEqual(S12(t).crews[0].to, 1080, 'ročno vpisan konec ima prednost pred izmeno');
 });
+/* ------------------------------------------------------------------ v2_12_1: dializne izmene najprej dializa, točka postaje, cestna geometrija */
+const DIA_SET = (t, n, term, dow) => t.ev(`['Milan','Vida','Tone','Zala','Ivo','Mira'].slice(0, ${n}).forEach((nm, i) => S.patients.push(blankPatient({ name:nm, addr:['Dobova 5','Mostec 4','Čatež ob Savi 8','Pišece 3','Bizeljsko 9','Artiče 6'][i], phone:'1', dt:{ t:${JSON.stringify(term)}, d:[${dow}] } })));
+  S.settings.diaT = { dop:{ start:'06:30', end:'10:30' }, pop:{ start:'11:30', end:'15:30' } };`);
+const diaIds = t => t.js(`ensureDay('${DATE}').filter(r => r.dia).map(r => r.id)`);
+test('izmene v2_12_1: »Sa« je dializna po potrebi; stari »Sa« brez dialize se preseli enkrat, ročni popravek ostane', () => {
+  const t = boot(); assert.strictEqual(t.js(`S.shifts.find(x => x.id === 'Sa').dia`), 'vse');
+  t.ev(`S.shifts.find(x => x.id === 'Sa').dia = ''; S.settings.shiftsV = 2; normalizeState();`);
+  assert.strictEqual(t.js(`S.shifts.find(x => x.id === 'Sa').dia`), '', 'ročni popravek ostane');
+  t.ev(`S.shifts.find(x => x.id === 'Sa').dia = ''; delete S.settings.shiftsV; normalizeState();`);
+  assert.strictEqual(t.js(`S.shifts.find(x => x.id === 'Sa').dia`), 'vse', 'stara neuporabljena privzeta vrednost se preseli');
+  t.ev(`S.shifts.find(x => x.id === 'Sa').from = '07:00'; S.shifts.find(x => x.id === 'Sa').dia = ''; delete S.settings.shiftsV; normalizeState();`);
+  assert.strictEqual(t.js(`S.shifts.find(x => x.id === 'Sa').dia`), '', 'izmena z vpisanimi urami se ne spremeni');
+});
+test('dializna izmena (D1): dializa svojega termina gre PRVA njej, tudi pri močnem uravnoteženju; posadka z drugim terminom (D2) in brez izmene je ne dobi', () => {
+  const t = boot(); DIA_SET(t, 3, 'dop', 2);
+  day(t, { vehicles:['v13', 'v04', 'c1'], settings:{ balance:2 },
+    duty:[{ name:'A', team:'redna', role:'voznik', izm:'D1' }, { name:'B', team:'redna', role:'voznik' }, { name:'C', team:'redna', role:'voznik', izm:'D2' }],
+    rides:[R12('P0', 'Dobova 10', 'SB Novo mesto', '09:00'), R12('P1', 'Dobova 12', 'SB Novo mesto', '13:00'), R12('P2', 'Pišece 3', 'SB Brežice', '15:00')] });
+  t.ev(`loadDialysis('${DATE}')`); const ids = diaIds(t); assert.strictEqual(ids.length, 6);
+  const p = S12(t), A = p.crews.find(c => c.izm === 'D1'); assert.ok(A, 'posadka D1 obstaja'); assert.strictEqual(p.un, 0);
+  const onA = ids.filter(id => p.assign[id] && p.assign[id].crew === A.veh);
+  assert.strictEqual(onA.length, 6, 'vse dializne vožnje dopoldanskega termina vozi posadka D1: ' + JSON.stringify(ids.map(id => p.assign[id] && p.assign[id].crew)));
+  assert.strictEqual(p.late, 0);
+});
+test('dializna izmena: po koncu dialize in vrnitvi na postajo vozi tudi druge paciente; dializa ostane brez zamude (ena posadka)', async () => {
+  const t = boot(); DIA_SET(t, 2, 'dop', 2);
+  day(t, { routing:true, vehicles:['v13'], duty:[{ name:'A', team:'redna', role:'voznik', izm:'D1' }],
+    rides:[R12('P0', 'Bizeljsko 4', 'SB Brežice', '08:30'), R12('P1', 'Pišece 7', 'SB Brežice', '13:00')] });
+  t.ev(`loadDialysis('${DATE}')`); sum(t); await t.ev('ROUTE.settle()');
+  const p = S12(t); assert.strictEqual(p.un, 0, JSON.stringify(p.bends)); assert.strictEqual(p.late, 0, 'dializa in drugi prevozi brez zamude');
+  const ids = diaIds(t), nrs = t.js(`ensureDay('${DATE}').filter(r => isFilled(r) && !r.dia).map(r => r.id)`);
+  assert.ok(ids.every(id => p.assign[id].crew === 'v13') && nrs.every(id => p.assign[id] && p.assign[id].crew === 'v13'), 'ista posadka vozi dializo in druge prevoze');
+  const a = p.assign, dTo = Math.min(...ids.map(id => a[id].pick)), r0 = a['r0'].pick;
+  assert.ok(p.crews[0].trips.length >= 3, 'dializna posadka ima več vožnj čez dan: ' + JSON.stringify(p.crews[0].trips));
+  assert.ok(r0 >= dTo, 'prvi dializni prevoz tja je pred drugimi prevozi');
+});
+test('izmena »Sa« (dializa dopoldne in popoldne): vozi dializo popoldanskega termina pred posadko brez izmene', () => {
+  const t = boot(); DIA_SET(t, 2, 'pop', 2);
+  day(t, { vehicles:['v13', 'v04'], settings:{ balance:2 }, duty:[{ name:'B', team:'redna', role:'voznik' }, { name:'A', team:'redna', role:'voznik', izm:'Sa' }], rides:[R12('P0', 'Dobova 10', 'SB Novo mesto', '09:00')] });
+  t.ev(`loadDialysis('${DATE}')`); const ids = diaIds(t), p = S12(t), A = p.crews.find(c => c.izm === 'Sa');
+  assert.ok(ids.length === 4 && ids.every(id => p.assign[id].crew === A.veh), 'dializo vozi posadka Sa: ' + JSON.stringify(ids.map(id => p.assign[id].crew)));
+});
+test('dializna izmena brez vpisanega začetka začne 1,5 h pred terminom, če ta dan dializa v knjigi obstaja; sicer privzeti začetek; ročni začetek ima prednost', () => {
+  const t = boot(); DIA_SET(t, 1, 'dop', 2);
+  day(t, { vehicles:['v13'], duty:[{ name:'A', team:'redna', role:'voznik', izm:'D1' }], rides:[R12('P0', 'Dobova 10', 'SB Novo mesto', '09:00')] });
+  const from = () => S12(t).crews[0].from;
+  assert.strictEqual(from(), 360, 'dialize še ni v knjigi: privzeti začetek');
+  t.ev(`loadDialysis('${DATE}'); rev++; PLAN_CACHE.clear();`); assert.strictEqual(from(), 300, '06:30 − 90 min');
+  t.ev(`S.duty['${DATE}'][0].from = '05:45'; rev++; PLAN_CACHE.clear();`); assert.strictEqual(from(), 345, 'ročni začetek ima prednost');
+});
+test('dializa brez posadke z izmeno: dializo vozi kdor je prost (nič ne ostane nerazporejeno)', () => {
+  const t = boot(); DIA_SET(t, 2, 'dop', 2);
+  day(t, { vehicles:['v13', 'v04'], duty:[{ name:'A', team:'redna', role:'voznik', from:'05:00' }, { name:'B', team:'redna', role:'voznik', from:'05:00' }], rides:[] });
+  t.ev(`loadDialysis('${DATE}')`); const p = S12(t); assert.strictEqual(p.un, 0, JSON.stringify(sum(t).un) + sum(t).warn.join('|')); assert.strictEqual(p.late, 0, sum(t).warn.join('|'));
+});
+test('točka postaje (ZD Brežice): ročna točka premakne izhodišče vseh voženj; ponastavitev jo vrne; ročna točka se pri »poišči vse znova« ne prepiše', async () => {
+  const t = boot(); const b0 = t.js(`[BASE_POINT.lat, BASE_POINT.lon]`);
+  assert.deepStrictEqual(t.js(`PGEO.items().find(i => i.key === 'ZD Brežice').q`), 'Černelčeva cesta 8, 8250 Brežice', 'postaja se išče po naslovu iz poslovnega registra');
+  assert.strictEqual(t.js(`PGEO.items().find(i => i.key === 'ZD Brežice').what`), 'postaja');
+  t.ev(`S.placeGeo['ZD Brežice'] = [45.9061, 15.6002, 'rocno', '2026-11-29T10:00:00Z', 'ročno']; applyPlaceGeo(); rev++; PLAN_CACHE.clear();`);
+  assert.deepStrictEqual(t.js(`[BASE_POINT.lat, BASE_POINT.lon]`), [45.9061, 15.6002]); assert.deepStrictEqual(t.js(`[BASE_POI.lat, BASE_POI.lon]`), [45.9061, 15.6002]);
+  assert.deepStrictEqual(t.js(`(() => { const b = BASE_POINT_G(); return [b.lat, b.lon]; })()`), [45.9061, 15.6002], 'planer izhaja iz nove točke');
+  t.ev(`PGEO.items().forEach(i => PGEO.tried.delete(i.key))`);
+  t.ev(`GEOC.placeSearch = async (q) => { globalThis.__calls = (globalThis.__calls || []); globalThis.__calls.push(q); return { lat:46, lon:15, prec:'hisna', disp:'x' }; }`);
+  await t.ev(`PGEO.run({ force:true })`);
+  assert.deepStrictEqual(t.js(`S.placeGeo['ZD Brežice'].slice(0, 3)`), [45.9061, 15.6002, 'rocno'], 'ročna točka ostane po iskanju vseh');
+  assert.ok(!t.js(`(globalThis.__calls || [])`).includes('Černelčeva cesta 8, 8250 Brežice'), 'ročna točka se ne išče znova');
+  t.ev(`delete S.placeGeo['ZD Brežice']; applyPlaceGeo();`); assert.deepStrictEqual(t.js(`[BASE_POINT.lat, BASE_POINT.lon]`), b0, 'ponastavitev vrne vgrajeno točko');
+  await t.ev(`PGEO.run({ only:'ZD Brežice' })`); assert.deepStrictEqual(t.js(`S.placeGeo['ZD Brežice'].slice(0, 3)`), [46, 15, 'hisna'], 'iskanje samo te ustanove');
+});
+test('urejanje točk klinik: ciljna ustanova (vgrajena, lastna, klinika), trenutna točka in prednost ročne točke', () => {
+  const t = boot();
+  t.ev(`S.places.push({ id:'p9', n:'Testna ordinacija', al:[], addr:'Dobova 1', lat:'', lon:'', stay:0, extra:0, parent:'' }, { id:'p10', n:'Testna klinika', al:[], addr:'', lat:'', lon:'', stay:20, extra:3, parent:'SB Novo mesto' });`);
+  const tg = k => t.js(`(() => { const x = placeTarget(${JSON.stringify(k)}); return x && { kind:x.kind, name:x.name, base:x.base }; })()`);
+  assert.deepStrictEqual(tg('ZD Brežice'), { kind:'poi', name:'ZD Brežice', base:true });
+  assert.deepStrictEqual(tg('SB Novo mesto'), { kind:'poi', name:'SB Novo mesto', base:false });
+  assert.deepStrictEqual(tg('Testna ordinacija'), { kind:'place', name:'Testna ordinacija', base:false }); 
+  assert.strictEqual(t.js(`placeTarget('SB Novo mesto – Testna klinika').clinic`), true);
+  assert.strictEqual(tg('ni te ustanove'), null);
+  assert.strictEqual(t.js(`placeCur(placeTarget('SB Novo mesto – Testna klinika')).src`), 'priblizno', 'klinika brez točke: točka bolnišnice (približno)');
+  t.ev(`S.placeGeo['SB Novo mesto – Testna klinika'] = [45.8, 15.17, 'hisna', 'x', 'y']`);
+  assert.strictEqual(t.js(`placeCur(placeTarget('SB Novo mesto – Testna klinika')).src`), 'osm');
+  t.ev(`S.places.find(x => x.id === 'p10').lat = 45.801; S.places.find(x => x.id === 'p10').lon = 15.171;`);
+  const c = t.js(`placeCur(placeTarget('SB Novo mesto – Testna klinika'))`); assert.deepStrictEqual([c.src, c.lat, c.lon], ['rocno', 45.801, 15.171], 'ročna točka ima prednost pred najdeno');
+  assert.strictEqual(t.js(`placeCur(placeTarget('Testna ordinacija'))`), null, 'samostojna ustanova brez točke');
+  const idx = t.js(`(() => { rev++; const p = placeIndex().all.find(x => x.n === 'Testna ordinacija'); return { fixed:!!p.fixed, noCoord:!!p.noCoord }; })()`); assert.strictEqual(idx.noCoord, true);
+});
+test('OSRM: geometrija poti za zemljevid se zahteva v polni natančnosti (sledi cesti), ne poenostavljeno', async () => {
+  const t = boot(); await t.ev(`ROUTE.path([geo('ZD Brežice'), geo('Dobova 25')])`);
+  const rq = t.mock.log.filter(l => /\/route\/v1\//.test(l.url)).map(l => l.url); assert.ok(rq.length >= 1);
+  assert.ok(rq.every(u => /overview=full/.test(u) && !/simplified/.test(u)), rq.join('\n'));
+});
+test('iskanje točke za urejevalnik: do 6 zadetkov katere koli natančnosti, v krogu okoli trenutne točke', async () => {
+  const t = boot();
+  let r = null; try { r = await t.ev(`GEOC.placeFind('Černelčeva cesta 8, Brežice', { lat:45.905, lon:15.589 }, 150)`); } catch(e){ r = e; }
+  if (r && r.message) { console.log('   (placeFind v testu: ' + r.message + ')'); }
+  assert.ok(Array.isArray(r) && r.length >= 1 && r.length <= 6, JSON.stringify(r));
+});
+
 test('odmor: posadka z več kot 6 h dela brez odmora dobi opozorilo; z nastavljenim odmorom ga ne', () => {
   const rides = [7, 9, 11, 13].map((h, i) => R12('P' + i, 'Dobova ' + (10 + i), 'SB Novo mesto', String(h).padStart(2, '0') + ':00'));
   const mk = breakMin => { const t = boot(); day(t, { vehicles:['v13'], duty:[TWO[0]], rides, settings:{ breakMin } }); return S12(t); };

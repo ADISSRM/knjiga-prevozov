@@ -221,8 +221,9 @@ function applyPlaceGeo(){
   for (const p of POIS){
     if (!POI_BASE_XY.has(p.n)) POI_BASE_XY.set(p.n, [p.lat, p.lon]);
     const b = POI_BASE_XY.get(p.n), g = pgOf(p.n);
-    if (g && p !== BASE_POI){ p.lat = g[0]; p.lon = g[1]; p.geoPrec = g[2] || 'ustanova'; } else { p.lat = b[0]; p.lon = b[1]; delete p.geoPrec; }
+    if (g){ p.lat = g[0]; p.lon = g[1]; p.geoPrec = g[2] || 'ustanova'; } else { p.lat = b[0]; p.lon = b[1]; delete p.geoPrec; }
   }
+  BASE_POINT.lat = BASE_POI.lat; BASE_POINT.lon = BASE_POI.lon;   // izhodišče vseh voženj (reševalna postaja) sledi popravljeni točki
 }
 const sepNorm = t => norm(t).replace(/[–—\-,\/.()]+/g, ' ').replace(/\s+/g, ' ').trim();
 let PL = { rev:-1, S:null, all:[], match:[] };

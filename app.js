@@ -27,10 +27,10 @@ const BREZICE_STREETS = ['Cesta prvih borcev','Trg izgnancev','Cesta bratov Mila
 const DIA_DEFAULT = 'Dializni center Krško';   // privzeti dializni center (Nastavitve → Dializa ga lahko spremeni)
 const POIS = [
   { n:'SB Brežice – dializa', al:['sb brezice dializa','dializa sb brezice','dializa sbb'],dia:true, lat:45.903, lon:15.590, sub:'Dializni center', home:true, extra:3, gq:'Splošna bolnišnica Brežice, Brežice' },
-  { n:'SB Brežice', al:['sb brezice','bolnisnica brezice','splosna bolnisnica brezice','sb brez','sbb','sb b','nbo','interni oddelek','int ii','int i','int 1','int 2','s b b','kt','ct','itp'], lat:45.903, lon:15.590, sub:'Splošna bolnišnica Brežice', home:true, extra:3, gq:'Splošna bolnišnica Brežice, Brežice' },
+  { n:'SB Brežice', al:['sb brezice','bolnisnica brezice','splosna bolnisnica brezice','sb brez','sbb','sb b','nbo','interni oddelek','int ii','int i','int 1','int 2','s b b','kt','ct','itp'], lat:45.903, lon:15.590, sub:'Splošna bolnišnica Brežice', home:true, extra:3, gq:'Splošna bolnišnica Brežice, Brežice', pq:'Černelčeva cesta 15, 8250 Brežice' },
   /* »Dializa KK« v knjigi = dializni center v Krškem (Nefrodial; KK je krška registrska oznaka). Koordinate približne – preveri. */
   { n:'Dializni center Krško', al:['dializa','dializni center','dializa kk','kk dializa','dializa k k','nefrodial','nefrodial kk','nefrodial krsko','dializa krsko','dializni center krsko'],dia:true, lat:45.9585, lon:15.4905, sub:'Dializni center Krško (Nefrodial)', extra:3, gq:'Nefrodial dializni center Krško' },
-  { n:'ZD Brežice', al:['zd brezice','zdravstveni dom brezice','rp brezice','resevalna postaja','zd b'],ex:['zd'], lat:45.905, lon:15.589, sub:'Zdravstveni dom Brežice', home:true, extra:2, gq:'Zdravstveni dom Brežice, Brežice' },
+  { n:'ZD Brežice', al:['zd brezice','zdravstveni dom brezice','rp brezice','resevalna postaja','zd b'],ex:['zd'], lat:45.905, lon:15.589, sub:'Zdravstveni dom Brežice', home:true, extra:2, gq:'Zdravstveni dom Brežice, Brežice', pq:'Černelčeva cesta 8, 8250 Brežice' },
   { n:'ZD Krško', al:['zd krsko','zdravstveni dom krsko','zd kk','zdkk'], lat:45.959, lon:15.492, sub:'Zdravstveni dom Krško', extra:2, gq:'Zdravstveni dom Krško, Krško' },
   { n:'SB Novo mesto', al:['sb novo mesto','bolnisnica novo mesto','sb nm','sbnm'], lat:45.803, lon:15.170, sub:'Splošna bolnišnica Novo mesto', extra:5, gq:'Splošna bolnišnica Novo mesto, Novo mesto' },
   { n:'SB Celje', al:['sb celje','bolnisnica celje'], lat:46.237, lon:15.265, sub:'Splošna bolnišnica Celje', extra:5, gq:'Splošna bolnišnica Celje, Celje' },
@@ -93,6 +93,7 @@ const TOWNS = [
 
 /* Dializa: dopoldanska in popoldanska (čas v Nastavitve → Dializa). Stare skupine (D1, D2, SaD4, D3) se pri nalaganju pretvorijo. */
 const DIA_TERMS = { dop:'Dopoldanska', pop:'Popoldanska' };
+const DIA_LEAD = 90;   // dializna izmena brez vpisanega začetka začne toliko minut pred začetkom termina dialize (čas za vožnjo do prvega pacienta)
 const diaTermOf = v => (v === 'dop' || v === 'pop') ? v : (v === 'D2' || v === 'SaD4') ? 'pop' : v ? 'dop' : '';
 const DOW_LONG = ['nedelja','ponedeljek','torek','sreda','četrtek','petek','sobota'];
 const DOW_SHORT = ['ned','pon','tor','sre','čet','pet','sob'];
@@ -101,9 +102,10 @@ const MODES = { sede:'Sede', leze:'Leže', utila:'Utila', vzorci:'Vzorci' };   /
 const PMODES = { sede:'Sede', leze:'Leže', utila:'Utila' };       // načini prevoza pacienta (pacienti, nalogi)
 const VEH_VRSTE = { osebno:'Osebno vozilo', resevalni:'Reševalni kombi', transportni:'Transportni kombi' };
 const VEH_FN = { vse:'Vsi prevozi', dializa:'Primarno dializa (drugo po potrebi)', nn:'Primarno NN ekipa (kar največ uporabe)' };
-/* Izmene (Nastavitve → Izmene). Ure so prazne, dokler jih ne vpišeš (brez omejitve izmene); dia = dializni termin izmene. Dializna izmena prednostno vozi dializo svojega termina (D1, D3 dopoldne; D2, SaD4 popoldne, kot stare skupine). */
+/* Izmene (Nastavitve → Zaposleni → Izmene). Ure so prazne, dokler jih ne vpišeš (brez omejitve izmene); dia = dializni termin izmene: dop | pop | vse (dopoldne in popoldne, po potrebi).
+   Posadka z dializno izmeno PRVO opravi dializo svojega termina (prevoz tja ob začetku, nazaj ob koncu); po vrnitvi na postajo in med dializo vozi tudi druge paciente. D1, D3 dopoldne; D2, SaD4 popoldne (kot stare skupine); Sa: dializa po potrebi v obeh terminih. */
 const SHIFT_SEED = [
-  { id:'Sa', from:'', to:'', dia:'' }, { id:'SaD4', from:'', to:'', dia:'pop' }, { id:'D1', from:'', to:'', dia:'dop' }, { id:'D2', from:'', to:'', dia:'pop' }, { id:'D3', from:'', to:'', dia:'dop' }
+  { id:'Sa', from:'', to:'', dia:'vse' }, { id:'SaD4', from:'', to:'', dia:'pop' }, { id:'D1', from:'', to:'', dia:'dop' }, { id:'D2', from:'', to:'', dia:'pop' }, { id:'D3', from:'', to:'', dia:'dop' }
 ];
 /* Vozila ZD Brežice po tabelah na steni (fotografiji iz novembra 2026): oznaka, model, leto prve registracije, registrska oznaka, število sedežev/ležišč,
    dovoljeno število pacientov za prevoz (pac). kat: sanitetno | nenujno (nenujno reševalno) | oboje (nujno ali nenujno) | nujno | vuz (vozilo urgentnega zdravnika).
@@ -427,8 +429,9 @@ function applyPlaceGeo(){
   for (const p of POIS){
     if (!POI_BASE_XY.has(p.n)) POI_BASE_XY.set(p.n, [p.lat, p.lon]);
     const b = POI_BASE_XY.get(p.n), g = pgOf(p.n);
-    if (g && p !== BASE_POI){ p.lat = g[0]; p.lon = g[1]; p.geoPrec = g[2] || 'ustanova'; } else { p.lat = b[0]; p.lon = b[1]; delete p.geoPrec; }
+    if (g){ p.lat = g[0]; p.lon = g[1]; p.geoPrec = g[2] || 'ustanova'; } else { p.lat = b[0]; p.lon = b[1]; delete p.geoPrec; }
   }
+  BASE_POINT.lat = BASE_POI.lat; BASE_POINT.lon = BASE_POI.lon;   // izhodišče vseh voženj (reševalna postaja) sledi popravljeni točki
 }
 const sepNorm = t => norm(t).replace(/[–—\-,\/.()]+/g, ' ').replace(/\s+/g, ' ').trim();
 let PL = { rev:-1, S:null, all:[], match:[] };
@@ -763,6 +766,10 @@ function normalizeState(){
   if (S.settings.readyMargin == null) S.settings.readyMargin = 10; if (S.settings.balance == null) S.settings.balance = 1; if (S.settings.breakMin == null) S.settings.breakMin = 30;
   if (!Array.isArray(S.shifts) || !S.shifts.length) S.shifts = SHIFT_SEED.map(x => ({ ...x }));
   SHIFT_SEED.forEach(x => { if (!S.shifts.some(y => y.id === x.id)) S.shifts.push({ ...x }); });
+  if (!(S.settings.shiftsV >= 2)){   // v2_12_1: izmena »Sa« tudi dializna (prva dializa, potem drugi prevozi); samo če je še neuporabljena, ročni popravek ostane
+    const sa = S.shifts.find(x => x.id === 'Sa'); if (sa && !sa.dia && !sa.from && !sa.to) sa.dia = 'vse';
+    S.settings.shiftsV = 2;
+  }
   if (!S.settings.v3){ if (S.settings.window === 60) S.settings.window = 90; S.settings.v3 = 1; }   // dispečer v praksi združuje ure v ~90 min oknu
   S.settings.google = Object.assign({ on:true, auto:true, traffic:false }, S.settings.google || {});
   S.settings.geocode = Object.assign({ on:true, auto:true }, S.settings.geocode || {});
@@ -1133,12 +1140,24 @@ const GEOC = (() => {
     }
     return null;
   }
+  /* Iskanje za urejevalnik točke (zemljevid): do 6 zadetkov katere koli natančnosti v krogu maxKm; uporabnik izbere pravega in ga po potrebi premakne. */
+  async function placeFind(q, near, maxKm){
+    const dLat = maxKm / 111, dLon = maxKm / (111 * Math.max(0.2, Math.cos(near.lat * Math.PI / 180)));
+    const list = await queue(() => http(searchPath(q, { cc:'si,hr', box:[near.lon - dLon, near.lat + dLat, near.lon + dLon, near.lat - dLat] })));
+    const out = [];
+    for (const x of list){
+      const lat = +x.lat, lon = +x.lon; if (!isFinite(lat) || !isFinite(lon)) continue;
+      out.push({ lat:+lat.toFixed(6), lon:+lon.toFixed(6), prec:classify(x), disp:String(x.display_name || '').slice(0, 160) }); if (out.length >= 6) break;
+    }
+    R.lastOk = Date.now(); setStatus('ok');
+    return out;
+  }
   const auto = () => enabled() && gs().auto !== false && Date.now() >= coolUntil;
   function clear(){ mem.clear(); neg.clear(); inflight.clear(); coolUntil = 0; setStatus('idle'); }
   /* Ob odjavi pozabi vse naslove iz pomnilnika (točke pacientov ostanejo samo v njihovem zapisu v bazi). */
   function forget(){ clear(); wait.length = 0; }
   const info = () => ({ configured:!!base(), on:enabled(), auto:auto(), status:R.status, err:R.err, calls:R.calls, errors:R.errors, cached:mem.size, queued:wait.length + (running ? 1 : 0), lastOk:R.lastOk, cooling:Math.max(0, coolUntil - Date.now()), host:(() => { try { return new URL(base()).host; } catch(e){ return ''; } })() });
-  Object.assign(R, { enabled, auto, resolve, analyse, classify, setFix, clearFix, hasFix, test, clear, forget, info, key, PREC, RANK, exactPrec, worst, searchPath, isPoint, dkm, placeSearch });
+  Object.assign(R, { enabled, auto, resolve, analyse, classify, setFix, clearFix, hasFix, test, clear, forget, info, key, PREC, RANK, exactPrec, worst, searchPath, isPoint, dkm, placeSearch, placeFind });
   return R;
 })();
 
@@ -1160,9 +1179,8 @@ const PGEO = (() => {
   function items(){
     const out = [];
     POIS.forEach(p => {
-      if (p === BASE_POI) return;                                  // točka postaje je nastavljena v aplikaciji
       const b = POI_BASE_XY.get(p.n) || [p.lat, p.lon];
-      out.push({ key:p.n, q:p.gq || p.n, near:{ lat:b[0], lon:b[1] }, km:p.n === 'KBC Zagreb' ? 25 : 12, what:'ustanova' });
+      out.push({ key:p.n, q:p.pq || p.gq || p.n, near:{ lat:b[0], lon:b[1] }, km:p.n === 'KBC Zagreb' ? 25 : 12, what:p === BASE_POI ? 'postaja' : 'ustanova' });
     });
     const places = ((typeof S !== 'undefined' && S && S.places) || []);
     const parents = new Map(POIS.map(p => [p.n, p]));
@@ -1180,8 +1198,8 @@ const PGEO = (() => {
   async function run(o = {}){
     if (st.running) return info();
     if (!GEOC.enabled() || (typeof ME !== 'undefined' && ME && !isStaffRole())) return info();
-    const todo = o.force ? items() : missing();
-    if (o.force) todo.forEach(i => tried.delete(i.key));
+    const todo = o.only ? items().filter(i => i.key === o.only) : o.force ? items().filter(i => { const g = pgOf(i.key); return !(g && g[2] === 'rocno'); }) : missing();   // ročno izbrane točke se nikoli ne prepišejo
+    if (o.force || o.only) todo.forEach(i => tried.delete(i.key));
     st.running = true; st.done = 0; st.total = todo.length; st.found = 0; st.miss = 0; st.err = '';
     let unsaved = 0;
     try {
@@ -1411,11 +1429,11 @@ const ROUTE = (() => {
     if (pts.length < 2) return null;
     const k = pts.map(key).join('|');
     if (geoCache.has(k)) return geoCache.get(k);
-    const res = await http('/route/v1/driving/' + pts.map(p => p.lon.toFixed(5) + ',' + p.lat.toFixed(5)).join(';') + '?overview=simplified&geometries=geojson&steps=false');
+    const res = await http('/route/v1/driving/' + pts.map(p => p.lon.toFixed(5) + ',' + p.lat.toFixed(5)).join(';') + '?overview=full&geometries=geojson&steps=false');   // polna geometrija: črta sledi cesti (poenostavljena bi rezala ovinke in izgledala kot zračna črta)
     if (res.code !== 'Ok' || !res.routes || !res.routes[0]) throw new Error('OSRM: ' + (res.code || 'brez poti'));
     const r0 = res.routes[0];
     const out = { km:r0.distance / 1000, min:r0.duration / 60, coords:(r0.geometry && r0.geometry.coordinates) || [], pts };
-    geoCache.set(k, out); if (geoCache.size > 80) geoCache.delete(geoCache.keys().next().value);
+    geoCache.set(k, out); if (geoCache.size > 240) geoCache.delete(geoCache.keys().next().value);
     return out;
   }
   const pathCached = points => { const pts = points.filter(routable).filter((p, i, a) => !i || key(p) !== key(a[i - 1])); return geoCache.get(pts.map(key).join('|')) || null; };
@@ -1864,10 +1882,15 @@ function pairCrews(date){
   const drivers = duty.filter(d => !isHelperRole(roleOf(d)) && (split || roleOf(d) !== 'spremljevalec'));
   const escorts = split ? [] : duty.filter(d => roleOf(d) === 'spremljevalec');
   const needLeze = (S.rides[date] || []).some(r => isFilled(r) && !r.done && !r.odpovedano && r.status !== 'preklicana' && r.mode === 'leze');
+  const diaOn = new Set((S.rides[date] || []).filter(r => isFilled(r) && r.dia && !r.done && !r.odpovedano && r.status !== 'preklicana').map(r => diaTermOf(r.dia)));
   const take = (d, v) => {
     used.add(v.id);
     const sd = shiftDef(d.izm), from = d.from || (sd && sd.from) || '', to = d.to || (sd && sd.to) || '';
-    const shift = toMin(from) ?? toMin(S.settings.shift) ?? 360;
+    let shift = toMin(from) ?? toMin(S.settings.shift) ?? 360;
+    if (!from && sd && sd.dia){   // dializna izmena brez vpisanega začetka: začne DIA_LEAD min pred prvim terminom dialize tega dne, da dializa ni v zamudi zaradi privzetega začetka izmene
+      const ts = (sd.dia === 'vse' ? ['dop', 'pop'] : [sd.dia]).filter(k => diaOn.has(k)).map(k => toMin(((S.settings.diaT || {})[k] || {}).start)).filter(x => x != null);
+      if (ts.length) shift = Math.min(shift, Math.max(0, Math.min(...ts) - DIA_LEAD));
+    }
     const explicit = !!(from || to);
     let end = null;
     if (explicit && S.rules.enforceShift){ end = to ? toMin(to) : shift + (S.rules.shiftHours || 8) * 60; if (end != null && end <= shift) end += 1440; }
@@ -2357,6 +2380,7 @@ function planLevel(date, level, opts = {}){
     }
     const stages = (level === 1 || t.force || t.lvl) ? [0, 1] : [0];
     const isDia = t.rides.some(r => r.dia);
+    const diaCrewFor = tt => crews.some(x => x.dia && (x.dia === 'vse' || tt.rides.some(r => r.dia === x.dia)));   // ta dan je posadka z dializno izmeno za ta termin
     const farKm = nnLimit > 0 ? Math.max(0, ...t.ev.visit.map(p => leg(baseG, p).km), ...t.ev.order.map(r => leg(baseG, r.from).km)) : 0;
     let best = null, capOk = false, shiftBlocked = false, lezNoTeam = false, shiftNeed = null, shiftCrew = null;
     const waitTolT = t.kind === 'from' && t.rides.every(r => r.relayRet) ? (+S.settings.relayWait || 45) : cfgS.waitTol;   // po predaji pacient po pregledu počaka na drugo posadko dlje kot pri navadnem odvozu
@@ -2391,7 +2415,12 @@ function planLevel(date, level, opts = {}){
             else cost += c.trips.some(x => x.dia) ? (sl.next && sl.next.dia ? 12 : 0) : 6;   // po koncu dializnih voženj je posadka prosta za sede prevoze; med njimi le, če je vrzel dovolj velika
           }
           if (c.vehicle.fn === 'nn'){ if (c.team === 'NN') cost -= 15; else if (hasNN) cost += 20; }   // vozilo »primarno NN« (npr. Avto 17): NN ekipa ga uporablja kar največ (do ~75 min več dela kot ostali), druge ekipe šele po potrebi
-          if (c.dia){ if (isDia) cost += t.rides.some(r => r.dia === c.dia) ? -20 : 10; else cost += opts.gaps ? 4 : 12; }   // dializna izmena (D1, D2 …) vozi svoj termin dialize
+          /* dializna izmena (Sa, SaD4, D1, D2, D3 …): PRVO dializa svojega termina (prevoz tja in nazaj ob uri termina), druge prevoze šele v vrzelih (po vrnitvi na postajo,
+             med dializo) ali po koncu dialize; posadka brez ustrezne izmene vozi dializo samo, če izmenska posadka ne more (kapaciteta, ura) */
+          if (isDia){
+            const own = c.dia && (c.dia === 'vse' || t.rides.some(r => r.dia === c.dia));
+            if (own) cost -= c.dia === 'vse' ? 25 : 45; else if (diaCrewFor(t)) cost += c.dia ? 35 : 30;
+          } else if (c.dia) cost += opts.gaps ? 4 : 12;
           if (t.sbReturn){ if (c.team === 'NN') cost -= 20; else if (hasNN) cost += 15; }
           if (c.team === 'NN' && nnLimit > 0 && farKm > nnLimit) cost += 200;   // NN ekipa ostane v regiji: dolge vožnje (Ljubljana ...) samo kot skrajna možnost
           if (opts.fit){   // primerno vozilo: ne zasedaj večjega vozila, kot je treba, in ne vozila z nosili, če jih ta dan potrebuje leže pacient
@@ -4952,7 +4981,7 @@ function kmAuto(date){
 function dutyHTML(date){
   const duty = S.duty[date] || [], avail = availableVehicles(date);
   const onNames = new Set(duty.map(d => d.name));
-  const chips = S.staff.map(s => `<button type="button" class="chip toggle" data-act="toggleStaff" data-id="${s.id}" aria-pressed="${onNames.has(s.name)}">${esc(s.name)}${s.team === 'NN' ? ' · NN' : ''}</button>`).join('');
+  const chips = S.staff.map(s => `<button type="button" class="chip toggle" data-act="toggleStaff" data-id="${s.id}" aria-pressed="${onNames.has(s.name)}">${esc(s.name)}${s.team === 'NN' ? ' · NN' : ''}${s.izm ? ' · ' + esc(s.izm) : ''}</button>`).join('');
   const otOpts = [[0, 'Nadure: brez'], [30, 'Nadure do 30 min'], [60, 'Nadure do 1 h'], [120, 'Nadure do 2 h'], [180, 'Nadure do 3 h'], [240, 'Nadure do 4 h']];
   const items = duty.map((d, i) => { const st = staffOfDuty(d), vn = d.vehicleId && vehById(d.vehicleId), sum = ['Izmena' + (d.izm ? ' ' + d.izm : '') + (d.from ? ' ' + d.from + (d.to ? '–' + d.to : '') : ''), vn ? vn.name : '', +d.ot ? 'nadure' : ''].filter(Boolean).join(' · '); return `<div class="duty-item" data-di="${i}">
       <div class="dn">${esc(d.name)}</div><button type="button" class="icon-btn" data-act="rmDuty" data-i="${i}" aria-label="Odstrani ${esc(d.name)}">${IC.x}</button>
@@ -4960,8 +4989,8 @@ function dutyHTML(date){
         <select data-duty="team" aria-label="Ekipa"><option value="redna" ${d.team==='redna'?'selected':''}>Redna ekipa</option><option value="NN" ${d.team==='NN'?'selected':''}>NN ekipa</option><option value="pripravljenost" ${d.team==='pripravljenost'?'selected':''}>Pripravljenost</option></select>
         <select data-duty="role" aria-label="Vloga"><option value="voznik" ${!['spremljevalec','student','dijak'].includes(d.role)?'selected':''}>Voznik</option><option value="spremljevalec" ${d.role==='spremljevalec'?'selected':''}>Spremljevalec</option><option value="student" ${d.role==='student'?'selected':''}>Študent</option><option value="dijak" ${d.role==='dijak'?'selected':''}>Dijak</option></select>
       </div>
+      <div class="izm" role="group" aria-label="Izmena"><span class="mini">Izmena</span>${[{ id:'', dia:'' }, ...(S.shifts || [])].map(x => `<button type="button" class="chip toggle" data-act="setIzm" data-i="${i}" data-v="${esc(x.id)}" aria-pressed="${(d.izm || '') === x.id}" title="${esc(x.id ? shiftLabel(x) : 'Brez izmene: ni dializne izmene, ure po začetku in koncu spodaj')}">${esc(x.id || 'brez')}</button>`).join('')}</div>
       <details class="more"><summary>${esc(sum)}</summary><div class="dsel">
-        <select data-duty="izm" aria-label="Izmena"><option value="">Izmena: brez</option>${(S.shifts || []).map(x => `<option value="${esc(x.id)}" ${d.izm === x.id ? 'selected' : ''}>${esc(x.id)}${x.from || x.to ? ' (' + (x.from || '') + '–' + (x.to || '') + ')' : ''}${x.dia ? ' · dializa ' + (x.dia === 'dop' ? 'dop.' : 'pop.') : ''}</option>`).join('')}</select>
         <label class="mini">Začetek izmene<input type="time" data-duty="from" value="${esc(d.from||'')}" title="Prazno = izmena ni omejena"></label>
         <label class="mini">Konec izmene<input type="time" data-duty="to" value="${esc(d.to||'')}" title="Prazno = začetek + ${S.rules.shiftHours} h (če je vpisan začetek)"></label>
         <select data-duty="vehicleId" aria-label="Vozilo"><option value="">Vozilo: samodejno</option>${avail.map(v => `<option value="${v.id}" ${d.vehicleId===v.id?'selected':''}>${esc(v.name)}</option>`).join('')}</select>
@@ -4971,7 +5000,7 @@ function dutyHTML(date){
     <div class="card-head" style="margin:0"><h3>Zaposleni na delu</h3><span class="chip mono">${duty.length}</span></div>
     ${chips ? `<div class="row" style="gap:6px">${chips}</div>` : '<div class="hint">Seznam zaposlenih dodaš v Nastavitve → Zaposleni ali kar spodaj.</div>'}
     ${items || '<div class="empty-state" style="padding:14px">Še nihče ni vpisan za ta dan.</div>'}
-    <form class="row" data-form="addDuty" style="flex-wrap:nowrap"><input type="text" name="name" placeholder="Ime novega zaposlenega" list="staffList" aria-label="Ime zaposlenega" autocomplete="off"><button class="btn primary" type="submit">Dodaj</button></form>
+    <form class="row" data-form="addDuty" style="flex-wrap:nowrap"><input type="text" name="name" placeholder="Ime novega zaposlenega" list="staffList" aria-label="Ime zaposlenega" autocomplete="off"><select name="izm" style="width:auto" aria-label="Izmena novega zaposlenega"><option value="">Izmena</option>${(S.shifts || []).map(x => `<option value="${esc(x.id)}">${esc(shiftLabel(x))}</option>`).join('')}</select><button class="btn primary" type="submit">Dodaj</button></form>
     <label class="check"><input type="checkbox" data-act="daySplit" ${S.dayRules[date] && S.dayRules[date].split ? 'checked' : ''}> Ekipa se razdeli na 2 voznika (vsak v svojem vozilu)</label>
     <div class="row"><button type="button" class="btn sm" data-act="copyDuty">${IC.copy} Kopiraj osebje od prejšnjega dne</button></div>
     <details class="hintdet"><summary>Pravila ekip</summary><p class="hint">NN ekipa ima 2 reševalca: voznik in spremljevalec (samodejno). Leže pacient vedno potrebuje voznika + spremljevalca in vozilo z nosili. Študent in dijak sta dodatna pomočnika. Posadka dialize lahko po koncu dialize prevaža tudi sede paciente.</p></details>
@@ -5058,19 +5087,27 @@ function tripMapHTML(c, t){
     + ` ${MAP_HOW} Kvadrat = postaja ali prejšnji cilj, polni krog = izstop, številke = vrstni red postankov (klik na postanek v seznamu ga pokaže na zemljevidu).${MAP.tilesOn() ? '' : ' Podlaga zemljevida je izklopljena (Nastavitve → Izračun).'}`;
   return MAP.html(key, { routes:[tripRoute(t, g, col)], pins }, { legend, label:'Zemljevid poti vožnje, ' + c.vehicle.name });
 }
-/* Zemljevid dneva: vse vožnje vseh vozil na enem zemljevidu; barva = vozilo */
+/* Zemljevid dneva: vse vožnje vseh vozil na enem zemljevidu; barva = vozilo. Črte sledijo cestam (geometrija OSRM); samo kjer poti ni mogoče naložiti, je črtkana orientacijska črta. */
+const DAYMAP = { tag:'', fail:new Map(), tries:0, timer:0 };
+const wpKey = wp => wp.filter(ROUTE.routable).map(ROUTE.key).join('|');
+/* vrnitev posadke na postajo po zadnji vožnji */
+function homeWaypoints(c){
+  const t = c.trips[c.trips.length - 1]; if (!t || !t.stopsAbs.length) return null;
+  const last = t.stopsAbs[t.stopsAbs.length - 1].pt, b = BASE_POINT_G();
+  if (!geoOk(last) || !geoOk(b) || (Math.abs(last.lat - b.lat) < 1e-4 && Math.abs(last.lon - b.lon) < 1e-4)) return null;
+  return [last, b];
+}
 function dayMapSpec(date, plan){
-  const hide = UI.dayHide || (UI.dayHide = {}), routes = [], pins = []; let total = 0, have = 0, km = 0;
+  const hide = UI.dayHide || (UI.dayHide = {}), routes = [], pins = []; let total = 0, have = 0, km = 0, fail = 0;
+  const add = (wp, col) => { const g = ROUTE.pathCached(wp); total++; if (g){ have++; km += g.km; } else if (DAYMAP.fail.has(wpKey(wp))) fail++; routes.push({ coords:g && g.coords.length > 1 ? g.coords : wp.filter(geoOk).map(p => [p.lon, p.lat]), color:col, est:!g }); };
   plan.crews.filter(c => c.trips.length && !hide[c.vehicle.id]).forEach(c => {
     const col = crewColor(c);
-    c.trips.forEach((t, ti) => {
-      const g = ROUTE.pathCached(tripWaypoints(t)); total++; if (g){ have++; km += g.km; }
-      routes.push(tripRoute(t, g, col)); pins.push(...tripPins(c, t, col, c.vehicle.id + ':' + ti + ':', true));
-    });
+    c.trips.forEach((t, ti) => { add(tripWaypoints(t), col); pins.push(...tripPins(c, t, col, c.vehicle.id + ':' + ti + ':', true)); });
+    const hw = homeWaypoints(c); if (hw) add(hw, col);   // vrnitev na postajo
   });
-  return { spec:{ routes, pins }, total, have, km };
+  return { spec:{ routes, pins }, total, have, km, fail, err:[...DAYMAP.fail.values()][0] || '' };
 }
-const dayMapLegend = (d, busy) => d.total ? `${d.have === d.total ? `Vse vožnje (${d.total}) po cestah` : busy ? `Nalagam poti po cestah: ${d.have}/${d.total} …` : `${d.have} od ${d.total} vožnj po cestah, ostalo je črtkano (orientacijsko)`}${d.have ? ` · skupaj ${d.km.toFixed(0)} km (brez vožnje do prvega postanka)` : ''}. ${MAP_HOW} Številke so št. prevozov v knjigi; krog = pobere, poln krog = izstop, kvadrat = postaja.` : 'Ni vožnj za prikaz.';
+const dayMapLegend = (d, busy) => d.total ? `${d.have === d.total ? `Vse vožnje (${d.total}) po cestah` : busy ? `Nalagam poti po cestah: ${d.have}/${d.total} …` : `${d.have} od ${d.total} vožnj po cestah, ostalo je črtkano (samo orientacija, ne cesta)`}${d.have ? ` · skupaj ${d.km.toFixed(0)} km po cestah, z vrnitvijo na postajo` : ''}.${!busy && d.fail ? ` <b>Poti za ${d.fail} ${d.fail === 1 ? 'vožnjo' : 'vožnj'} ni bilo mogoče naložiti</b>${d.err ? ' (' + esc(d.err) + ')' : ''}. <button type="button" class="btn sm" data-act="dayMapRetry">Poskusi znova</button>` : ''} ${MAP_HOW} Številke so št. prevozov v knjigi; krog = pobere, poln krog = izstop, kvadrat = postaja.` : 'Ni vožnj za prikaz.';
 function dayMapCard(date, plan){
   const open = !!UI.sect.daymap, crews = plan.crews.filter(c => c.trips.length);
   if (!crews.length) return '';
@@ -5082,21 +5119,23 @@ function dayMapCard(date, plan){
   }
   return `<details class="card card-pad sect" data-sect="daymap" ${open ? 'open' : ''}><summary><h3>Zemljevid dneva</h3><span class="chip">${crews.length} ${crews.length === 1 ? 'vozilo' : 'vozil'} · ${crews.reduce((n, c) => n + c.trips.length, 0)} vožnj</span></summary>${body}</details>`;
 }
-let DAYMAP_TAG = '';
-/* poti po cestah za zemljevid dneva se naložijo po eno in sproti osvežijo zemljevid (brez ponovnega izrisa strani) */
-async function loadDayPaths(date){
+/* poti po cestah za zemljevid dneva se naložijo po eno in sproti osvežijo zemljevid (brez ponovnega izrisa strani); neuspele se po nekaj sekundah samodejno poskusijo še dvakrat, nato gumb »Poskusi znova« */
+async function loadDayPaths(date, force){
   if (!ROUTE.enabled()) return;
   const plan = computePlan(date), tag = date + '#' + rev + '#' + ROUTE.version;
-  if (DAYMAP_TAG === tag) return; DAYMAP_TAG = tag;
-  const todo = []; plan.crews.forEach(c => c.trips.forEach(t => { const wp = tripWaypoints(t); if (!ROUTE.pathCached(wp)) todo.push(wp); }));
-  if (!todo.length) return;
+  if (!force && DAYMAP.tag === tag) return;
+  if (DAYMAP.tag !== tag){ DAYMAP.tries = 0; DAYMAP.fail.clear(); } DAYMAP.tag = tag; clearTimeout(DAYMAP.timer);
+  const todo = []; plan.crews.forEach(c => { c.trips.forEach(t => todo.push(tripWaypoints(t))); const hw = homeWaypoints(c); if (hw) todo.push(hw); });
+  const need = todo.filter(wp => !ROUTE.pathCached(wp));
+  if (!need.length) return;
   UI.dayBusy = true;
   const upd = () => { if (UI.view !== 'dispecer' || UI.dDate !== date || !UI.sect.daymap) return false; const d = dayMapSpec(date, plan); MAP.update('day|' + date, d.spec); const lg = document.querySelector('.imap[data-map="day|' + date + '"]'); const rl = lg && lg.parentElement.querySelector('.rleg'); if (rl) rl.innerHTML = dayMapLegend(d, UI.dayBusy); return true; };
-  for (const wp of todo){
-    try { await ROUTE.path(wp); } catch(e){}
-    if (!upd()){ DAYMAP_TAG = ''; break; }
+  for (const wp of need){
+    try { await ROUTE.path(wp); DAYMAP.fail.delete(wpKey(wp)); } catch(e){ const m = String((e && e.message) || e); DAYMAP.fail.set(wpKey(wp), (/failed to fetch|networkerror|load failed|abort/i.test(m) ? 'ni povezave s strežnikom za poti' : m).slice(0, 90)); }
+    if (!upd()){ DAYMAP.tag = ''; UI.dayBusy = false; return; }
   }
   UI.dayBusy = false; upd();
+  if (need.some(wp => !ROUTE.pathCached(wp)) && DAYMAP.tries < 2){ DAYMAP.tries++; DAYMAP.timer = setTimeout(() => { DAYMAP.fail.clear(); loadDayPaths(date, true); }, 6000 * DAYMAP.tries); }
 }
 function stopRow(c, t, s, L, prev){
   const ppl = (s.people || []).filter(Boolean);
@@ -5341,7 +5380,7 @@ function placesTab(){
     <td>${pl(i, 'n', p.n, { label:'Ime klinike ali ustanove', ph:'npr. Očesna klinika' })}</td><td>${pl(i, 'al', (p.al || []).join(', '), { label:'Druga imena', ph:'oči, ocesna' })}</td>
     <td>${pl(i, 'addr', p.addr, { label:'Naslov (za Google)', ph:'ulica, kraj' })}</td>
     <td class="coord">${pl(i, 'stay', p.stay, { num:1, label:'Čakanje na pregled v minutah', ph:'min' })}</td><td class="coord">${pl(i, 'extra', p.extra, { num:1, label:'Pot do ambulante v minutah', ph:'min' })}</td>
-    <td><details class="menu"><summary class="btn sm ghost">Točka</summary><div class="menupop"><label class="mini">Širina (lat)${pl(i, 'lat', p.lat, { label:'Širina' })}</label><label class="mini">Dolžina (lon)${pl(i, 'lon', p.lon, { label:'Dolžina' })}</label><span class="hint">Prazno = točka ustanove.</span></div></details></td>
+    <td><details class="menu right"><summary class="btn sm" title="Točka ustanove: izberi jo na zemljevidu ali vpiši koordinate">Točka</summary><div class="menupop"><label class="mini">Širina (lat)${pl(i, 'lat', p.lat, { label:'Širina' })}</label><label class="mini">Dolžina (lon)${pl(i, 'lon', p.lon, { label:'Dolžina' })}</label><span class="hint">Prazno = točka ustanove.</span>${p.n ? `<button type="button" class="btn sm" data-act="placePick" data-k="${esc(p.parent ? p.parent + ' – ' + p.n : p.n)}">Izberi na zemljevidu</button>` : ''}</div></details></td>
     <td><button type="button" class="icon-btn" data-act="delPlace" data-i="${i}" aria-label="Izbriši ${esc(p.n)}">${IC.x}</button></td></tr>`).join('');
   return `<div class="stack"><div class="card card-pad stack"><div class="card-head" style="margin:0"><h3>Klinike, ambulante in druge ustanove</h3><div class="row" style="gap:6px"><button type="button" class="btn sm primary" data-act="addPlace" data-k="clinic">${IC.plus} Dodaj kliniko</button><button type="button" class="btn sm" data-act="addPlace" data-k="inst">${IC.plus} Dodaj ustanovo</button></div></div>
       <div class="banner"><span>${IC.info}</span><div>Vpiši »UKC Ljubljana – Očesna klinika« ali samo »očesna klinika« in aplikacija ve, kam voziti, kako dolgo traja pregled in koliko hoje je od vhoda do ambulante. <b>Čakanje na pregled</b>: če pacient potrebuje pregled, reševalec počaka in ga odpelje nazaj; razpored to upošteva (prevoz nazaj se ne vpisuje posebej). <b>Naslov</b> se uporabi za natančen izračun kilometrov z Googlom: začetni naslovi so predlogi, preveri jih.</div></div>
@@ -5395,7 +5434,7 @@ function renderSettings(){
   } else if (T === 'zaposleni'){
     body = `<div class="stack">${shiftsCard()}<div class="card card-pad stack"><div class="card-head" style="margin:0"><h3>Zaposleni</h3></div>
       <form class="row" data-form="addStaff" style="flex-wrap:nowrap"><input type="text" name="name" placeholder="Ime in priimek" aria-label="Ime zaposlenega" required autocomplete="off"><select name="team" style="width:auto" aria-label="Ekipa"><option value="redna">Redna ekipa</option><option value="NN">NN ekipa</option></select><button class="btn primary" type="submit">Dodaj</button></form>
-      ${S.staff.length ? `<div class="tablewrap"><table class="edtable"><thead><tr><th>Ime in priimek</th><th>Privzeta ekipa</th><th>Račun za aplikacijo posadke</th><th></th></tr></thead><tbody>${S.staff.map((s, i) => `<tr><td>${field(`staff.${i}.name`, s.name, { label:'Ime' })}${s.demo ? ' <span class="chip warn">PRIMER</span>' : ''}</td><td><select data-path="staff.${i}.team" aria-label="Ekipa"><option value="redna" ${s.team==='redna'?'selected':''}>Redna</option><option value="NN" ${s.team==='NN'?'selected':''}>NN</option></select></td><td><select data-path="staff.${i}.userId" aria-label="Račun">${accountOptions(s.userId)}</select></td><td><button type="button" class="icon-btn" data-act="delStaff" data-i="${i}" aria-label="Izbriši">${IC.x}</button></td></tr>`).join('')}</tbody></table></div>
+      ${S.staff.length ? `<div class="tablewrap"><table class="edtable"><thead><tr><th>Ime in priimek</th><th>Privzeta ekipa</th><th>Običajna izmena</th><th>Račun za aplikacijo posadke</th><th></th></tr></thead><tbody>${S.staff.map((s, i) => `<tr><td>${field(`staff.${i}.name`, s.name, { label:'Ime' })}${s.demo ? ' <span class="chip warn">PRIMER</span>' : ''}</td><td><select data-path="staff.${i}.team" aria-label="Ekipa"><option value="redna" ${s.team==='redna'?'selected':''}>Redna</option><option value="NN" ${s.team==='NN'?'selected':''}>NN</option></select></td><td><select data-path="staff.${i}.izm" aria-label="Običajna izmena"><option value="">brez</option>${(S.shifts || []).map(x => `<option value="${esc(x.id)}" ${s.izm === x.id ? 'selected' : ''}>${esc(x.id)}</option>`).join('')}</select></td><td><select data-path="staff.${i}.userId" aria-label="Račun">${accountOptions(s.userId)}</select></td><td><button type="button" class="icon-btn" data-act="delStaff" data-i="${i}" aria-label="Izbriši">${IC.x}</button></td></tr>`).join('')}</tbody></table></div>
       <p class="hint" style="margin:0">Zaposlenega poveži z računom (Nastavitve → Uporabniki), da bo po »Objavi razpored« videl svoje prevoze v aplikaciji in javljal korake.</p>` : '<div class="empty-state">Še ni zaposlenih. Dodani zaposleni se v Dispečerju izberejo z enim dotikom.</div>'}
       <details class="stimp" ${S.staff.length ? '' : 'open'}><summary><b>Uvozi seznam zaposlenih</b></summary>
         <form class="stack" data-form="importStaff" style="gap:8px;margin-top:8px">
@@ -5411,7 +5450,7 @@ function renderSettings(){
   } else if (T === 'dializa'){
     body = diaTab();
   } else if (T === 'ustanove'){
-    body = `<div class="stack">${pgeoCard()}${placesTab()}</div>`;
+    body = `<div class="stack">${stationCard()}${placesTab()}${pgeoCard()}</div>`;
   } else if (T === 'tisk'){
     body = tiskCard();
   } else if (T === 'planiranje'){
@@ -5490,15 +5529,20 @@ if (typeof document !== 'undefined' && document.addEventListener){
 /* v2_12: zaslon za predajo pacientov, obremenitev posadk, izmene, ročni popravek z oceno in obveščanje pacientov o uri pripravljenosti. */
 
 /* ---------- Nastavitve: izmene (Sa, SaD4, D1, D2, D3) ---------- */
-const SHIFT_DIA = { '':'brez dialize', dop:'dializa dopoldne', pop:'dializa popoldne' };
+const SHIFT_DIA = { '':'brez dialize', dop:'dializa dopoldne', pop:'dializa popoldne', vse:'dializa dopoldne in popoldne' };
+const SHIFT_DIA_SHORT = { dop:'dializa dop.', pop:'dializa pop.', vse:'dializa' };
+const shiftLabel = x => x.id + (x.from || x.to ? ' (' + (x.from || '') + '–' + (x.to || '') + ')' : '') + (x.dia ? ' · ' + SHIFT_DIA_SHORT[x.dia] : '');
 function shiftsCard(){
+  const seed = new Set(SHIFT_SEED.map(x => x.id));
   const rows = (S.shifts || []).map((x, i) => `<tr><td><b>${esc(x.id)}</b></td>
     <td><input type="time" data-path="shifts.${i}.from" value="${esc(x.from || '')}" aria-label="Začetek izmene ${esc(x.id)}"></td>
     <td><input type="time" data-path="shifts.${i}.to" value="${esc(x.to || '')}" aria-label="Konec izmene ${esc(x.id)}"></td>
-    <td><select data-path="shifts.${i}.dia" aria-label="Dializa pri izmeni ${esc(x.id)}">${Object.entries(SHIFT_DIA).map(([k, l]) => `<option value="${k}" ${(x.dia || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td></tr>`).join('');
+    <td><select data-path="shifts.${i}.dia" aria-label="Dializa pri izmeni ${esc(x.id)}">${Object.entries(SHIFT_DIA).map(([k, l]) => `<option value="${k}" ${(x.dia || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+    <td>${seed.has(x.id) ? '' : `<button type="button" class="icon-btn" data-act="delShift" data-i="${i}" aria-label="Izbriši izmeno ${esc(x.id)}">${IC.x}</button>`}</td></tr>`).join('');
   return `<div class="card card-pad stack"><div class="card-head" style="margin:0"><h3>Izmene</h3></div>
-    <p class="hint" style="margin:0">Izmeno izbereš pri zaposlenem v Dispečerju (»Zaposleni na delu« → podrobnosti). Ure so prazne, dokler jih ne vpišeš: prazno pomeni, da izmena ni omejena. Ročno vpisan začetek ali konec pri zaposlenem ima prednost pred izmeno. Izmena z dializo določi dializni termin posadke (dopoldne ali popoldne).</p>
-    <div class="tablewrap"><table class="edtable"><thead><tr><th>Izmena</th><th>Začetek</th><th>Konec</th><th>Dializa</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+    <p class="hint" style="margin:0">Izmeno izbereš pri zaposlenem na dnevu (Dispečer → »Zaposleni na delu« → <b>Izmena</b>) ali jo nastaviš kot običajno izmeno zaposlenega (spodaj). <b>Posadka z dializno izmeno najprej opravi dializo svojega termina</b> (prevoz tja ob začetku, nazaj ob koncu), nato po vrnitvi na postajo in med dializo vozi tudi druge paciente. Ure so prazne, dokler jih ne vpišeš: prazno pomeni, da izmena ni omejena. Dializna izmena brez vpisanega začetka začne <b>1,5 h pred začetkom termina dialize</b> (samo če ta dan dializa v knjigi obstaja), da dializa ni v zamudi. Ročno vpisan začetek ali konec pri zaposlenem ima prednost pred izmeno. »Dializa dopoldne in popoldne« velja za izmeno, ki vozi dializo v obeh terminih (po potrebi).</p>
+    <div class="tablewrap"><table class="edtable"><thead><tr><th>Izmena</th><th>Začetek</th><th>Konec</th><th>Dializa</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <form class="row" data-form="addShift" style="flex-wrap:nowrap"><input type="text" name="id" placeholder="Nova izmena (npr. D4)" aria-label="Oznaka nove izmene" maxlength="12" autocomplete="off" required><button class="btn primary" type="submit">Dodaj izmeno</button></form></div>`;
 }
 /* ---------- Nastavitve → Izračun: predaja, obremenitev, odmor, obvestilo ---------- */
 function balanceCard(){
@@ -5599,11 +5643,11 @@ function pgeoCard(){
   const inf = PGEO.info(), items = PGEO.items(), found = items.filter(i => pgOf(i.key)).length, ready = GEOC.enabled();
   const rows = items.map(it => {
     const g = pgOf(it.key), osm = g ? `https://www.openstreetmap.org/?mlat=${g[0]}&mlon=${g[1]}#map=18/${g[0]}/${g[1]}` : '';
-    const st = g ? `<span class="chip ${g[2] === 'hisna' ? 'ok' : 'warn'}" title="${esc(g[4] || '')}">${g[2] === 'hisna' ? 'najdeno · natančno' : 'najdeno · samo ulica'}</span>` : PGEO.tried.has(it.key) ? '<span class="chip warn">ni najdeno · približna točka</span>' : '<span class="chip">čaka na iskanje</span>';
-    return `<tr><td>${esc(it.key)}</td><td class="dim">${esc(it.q)}</td><td>${st}</td><td>${g ? `<a href="${osm}" target="_blank" rel="noopener">Odpri na zemljevidu</a> <button type="button" class="btn sm ghost" data-act="pgeoClear" data-k="${esc(it.key)}" title="Pozabi najdeno točko">Pozabi</button>` : ''}</td></tr>`;
+    const st = g ? (g[2] === 'rocno' ? '<span class="chip ok">ročno nastavljeno</span>' : `<span class="chip ${g[2] === 'hisna' ? 'ok' : 'warn'}" title="${esc(g[4] || '')}">${g[2] === 'hisna' ? 'najdeno · natančno' : 'najdeno · samo ulica'}</span>`) : PGEO.tried.has(it.key) ? '<span class="chip warn">ni najdeno · približna točka</span>' : '<span class="chip">čaka na iskanje</span>';
+    return `<tr><td>${esc(it.key)}</td><td class="dim">${esc(it.q)}</td><td>${st}</td><td><button type="button" class="btn sm" data-act="placePick" data-k="${esc(it.key)}">Na zemljevidu</button> ${g ? `<a href="${osm}" target="_blank" rel="noopener">OSM</a> <button type="button" class="btn sm ghost" data-act="pgeoClear" data-k="${esc(it.key)}" title="${g[2] === 'rocno' ? 'Odstrani ročno točko' : 'Pozabi najdeno točko'}">${g[2] === 'rocno' ? 'Ponastavi' : 'Pozabi'}</button>` : ''}</td></tr>`;
   }).join('');
   return `<div class="card card-pad stack"><div class="card-head" style="margin:0"><h3>Točne točke ustanov in klinik</h3><span class="chip ${found === items.length ? 'ok' : ''}">${found} od ${items.length} najdenih</span></div>
-    <p class="hint" style="margin:0">Aplikacija sama poišče pravo točko za vsako ustanovo in kliniko (po imenu oziroma naslovu v OpenStreetMap), jo shrani in jo uporabi na zemljevidu, pri razdaljah in pri razporedu. Pošlje se samo ime ali naslov ustanove, nič o pacientih. Točko lahko preveriš na zemljevidu; če ni prava, jo ročno popravi spodaj (»Točka«), kar ima prednost.</p>
+    <p class="hint" style="margin:0">Aplikacija sama poišče pravo točko za vsako ustanovo in kliniko (po imenu oziroma naslovu v OpenStreetMap), jo shrani in jo uporabi na zemljevidu, pri razdaljah in pri razporedu. Pošlje se samo ime ali naslov ustanove, nič o pacientih. Vsako točko lahko preveriš (OSM) ali jo izbereš sam na zemljevidu (»Na zemljevidu«): ročna točka ima prednost in se nikoli ne prepiše.</p>
     <div class="row"><button type="button" class="btn sm primary" data-act="pgeoRun" ${inf.running || !ready ? 'disabled' : ''}>${inf.running ? 'Iščem … ' + inf.done + '/' + inf.total : 'Poišči manjkajoče točke'}</button><button type="button" class="btn sm" data-act="pgeoRun" data-force="1" ${inf.running || !ready ? 'disabled' : ''}>Poišči vse znova</button>${ready ? '' : '<span class="hint">Iskanje naslovov je izklopljeno (Nastavitve → Izračun).</span>'}${inf.err ? `<span class="hint">${esc(inf.err)}</span>` : ''}</div>
     <details class="sect"><summary><h3>Seznam točk</h3></summary><div class="tablewrap"><table class="edtable"><thead><tr><th>Ustanova</th><th>Iskano</th><th>Stanje</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></details></div>`;
 }
@@ -5957,6 +6001,7 @@ function renderModal(){
   if (!m){ host.hidden = true; host.innerHTML = ''; delete host.dataset.pk; return; }
   if (m.type === 'pick'){ renderPick(host, m); return; }
   if (m.type === 'review'){ renderReview(host, m); return; }
+  if (m.type === 'placepick'){ renderPlacePick(host, m); return; }
   if (m.type === 'nscan'){ renderScan(host, m); return; }
   if (m.type === 'nprint'){ renderNPrint(host, m); return; }
   if (m.type === 'bprint'){ renderBPrint(host, m); return; }
@@ -7506,6 +7551,130 @@ if (typeof document !== 'undefined' && document.addEventListener){
   });
 }
 
+/* v2_12_1: točka reševalne postaje, ustanove ali klinike: izbira na zemljevidu in iskanje po naslovu (Nastavitve → Klinike).
+   Ročna točka ima vedno prednost pred točko iz OpenStreetMap in pred vgrajeno približno točko in se nikoli ne prepiše.
+   Vgrajena ustanova (npr. SB Novo mesto) in postaja: točka se shrani v S.placeGeo (natančnost »rocno«). Lastna ustanova ali klinika: v njen vpis (lat, lon). */
+const PLACE_SRC = { rocno:'ročno nastavljena', osm:'najdena v OpenStreetMap', priblizno:'vgrajena približna točka (ni preverjena)', nic:'ni točke' };
+const hasXYv = v => v != null && v !== '' && isFinite(+v);
+function placeTarget(key){
+  const poi = POIS.find(p => p.n === key);
+  if (poi) return { kind:'poi', key, name:poi.n, base:poi === BASE_POI, q:poi.pq || poi.gq || poi.n };
+  const pl = (S && S.places) || [];
+  let i = pl.findIndex(x => !x.parent && x.n === key), clinic = false;
+  if (i < 0){ i = pl.findIndex(x => x.parent && x.n && (x.parent + ' – ' + x.n) === key); clinic = i >= 0; }
+  if (i < 0) return null;
+  const x = pl[i];
+  return { kind:'place', i, key, name:clinic ? x.parent + ' – ' + x.n : x.n, base:false, clinic, q:x.addr || x.n };
+}
+/* Trenutna točka: { lat, lon, src: rocno | osm | priblizno | nic, prec } */
+function placeCur(t){
+  const g = pgOf(t.key);
+  if (t.kind === 'poi'){ const p = POIS.find(x => x.n === t.key); return { lat:p.lat, lon:p.lon, src:g ? (g[2] === 'rocno' ? 'rocno' : 'osm') : 'priblizno', prec:g ? g[2] : '' }; }
+  const x = S.places[t.i];
+  if (hasXYv(x.lat) && hasXYv(x.lon)) return { lat:+x.lat, lon:+x.lon, src:'rocno', prec:'rocno' };
+  if (g) return { lat:g[0], lon:g[1], src:'osm', prec:g[2] };
+  if (x.parent){ const par = POIS.find(p => p.n === x.parent) || null, pg = pgOf(x.parent); if (par || pg) return { lat:pg ? pg[0] : par.lat, lon:pg ? pg[1] : par.lon, src:'priblizno', prec:'bolnisnica' }; }
+  return null;
+}
+const placeCenter = t => { const c = placeCur(t); return c ? { lat:c.lat, lon:c.lon } : { lat:BASE_POI.lat, lon:BASE_POI.lon }; };
+function placeSpec(m){
+  const t = placeTarget(m.key), pins = [], cur = t && placeCur(t);
+  if (cur) pins.push({ id:'cur', lon:cur.lon, lat:cur.lat, kind:'pu', label:'•', name:'Trenutna točka', html:`<b>Trenutna točka</b><br>${esc(PLACE_SRC[cur.src] || '')}` });
+  (m.res || []).forEach((r, i) => pins.push({ id:'r' + i, lon:r.lon, lat:r.lat, kind:'pu', label:String(i + 1), name:'Zadetek ' + (i + 1), color:'#7e22ce', html:`<b>Zadetek ${i + 1}</b><br>${esc(r.disp || '')}<br><span class="mp-t">Izberi ga v seznamu nad zemljevidom.</span>` }));
+  if (m.pick) pins.push({ id:'new', lon:m.pick[0], lat:m.pick[1], kind:'do', label:'✓', name:'Nova točka', html:'<b>Nova točka</b><br>Shrani jo spodaj.' });
+  return { routes:[], pins, pick:{ cb:placePickAt } };
+}
+function openPlacePick(key){
+  const t = placeTarget(key); if (!t) return;
+  delete MAP.views['pp|' + key];
+  UI.modal = { type:'placepick', key, pick:null, res:[], q:t.q, status:'', err:false, busy:false };
+  renderModal();
+}
+function placePickAt(lon, lat){
+  const m = UI.modal; if (!m || m.type !== 'placepick') return;
+  m.pick = [+lon.toFixed(6), +lat.toFixed(6)]; m.status = ''; const v = MAP.views[m.mk]; if (v) v.user = true;
+  placeRefresh(m);
+}
+function placeRefresh(m){
+  const host = $('#modal'); if (!host || UI.modal !== m) return;
+  const t = placeTarget(m.key); if (!t) return;
+  const cur = placeCur(t), st = host.querySelector('[data-role=ppst]'), rs = host.querySelector('[data-role=ppres]');
+  if (st){
+    let s = m.status || '';
+    if (!s){
+      if (m.pick) s = `Nova točka je izbrana (${m.pick[1].toFixed(5)}, ${m.pick[0].toFixed(5)}). Shrani jo spodaj.`;
+      else s = cur ? `Trenutna točka: ${PLACE_SRC[cur.src]}. Dotakni se zemljevida tam, kjer je prava točka (povečaj s + ali koleščkom), ali poišči naslov zgoraj.` : 'Ustanova še nima točke. Poišči naslov zgoraj ali se dotakni zemljevida.';
+      if (!MAP.tilesOn()) s += ' Podlaga zemljevida je izklopljena ali ni dosegljiva: točke ne moreš natančno izbrati; poišči naslov ali vpiši koordinate v tabeli klinik.';
+    }
+    st.textContent = s; st.classList.toggle('warn', !!m.err);
+  }
+  if (rs) rs.innerHTML = (m.res || []).map((r, i) => `<button type="button" class="btn sm" data-act="placeUse" data-i="${i}" title="${esc(r.disp || '')}"><span class="chip mono">${i + 1}</span> ${esc((r.disp || '').slice(0, 70))} <span class="dim">· ${esc(GEOC.PREC[r.prec] || '')}</span></button>`).join('');
+  const sv = host.querySelector('[data-act="placeSave"]'), rv = host.querySelector('[data-act="placeReset"]');
+  if (sv) sv.disabled = !m.pick;
+  if (rv) rv.disabled = !(cur && (cur.src === 'rocno' || cur.src === 'osm'));
+  MAP.update(m.mk, placeSpec(m));
+}
+function renderPlacePick(host, m){
+  const t = placeTarget(m.key); if (!t){ UI.modal = null; renderModal(); return; }
+  const k = m.mk = 'pp|' + m.key;
+  if (host.dataset.pk === k && host.querySelector('.imap[data-map="' + k + '"]')){ placeRefresh(m); return; }
+  host.dataset.pk = k; host.hidden = false;
+  host.innerHTML = `<div class="modal-back" data-act="closeModal"></div><div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <div class="modal-head"><h3 id="mTitle">Točka: ${esc(t.name)}</h3><button type="button" class="icon-btn" data-act="closeModal" aria-label="Zapri">${IC.x}</button></div>
+    <form class="row" data-form="placeSearch" style="flex-wrap:nowrap"><input type="text" name="q" value="${esc(m.q)}" placeholder="Naslov ali ime, npr. Černelčeva cesta 8, Brežice" aria-label="Naslov ali ime za iskanje" autocomplete="off"><button class="btn primary" type="submit">Poišči</button></form>
+    <div class="row" data-role="ppres" style="gap:6px"></div>
+    ${MAP.html(k, placeSpec(m), { label:'Zemljevid za izbiro točke: ' + t.name })}
+    <div class="pickst" data-role="ppst" aria-live="polite"></div>
+    <div class="pickbar"><button type="button" class="btn primary" data-act="placeSave" disabled>Shrani točko</button><button type="button" class="btn" data-act="placeReset" disabled>${t.kind === 'poi' ? 'Ponastavi na samodejno' : 'Odstrani ročno točko'}</button><button type="button" class="btn" data-act="closeModal">Zapri</button></div>
+    <p class="hint" style="margin:0">Ročno izbrana točka ima prednost pred samodejno najdeno in se ne prepiše. Velja za vse naprave. Iskanje pošlje samo besedilo, ki ga vpišeš zgoraj (OpenStreetMap). Podatki zemljevida: © prispevajoči OpenStreetMap.</p></div>`;
+  MAP.mountAll(host);
+  placeRefresh(m);
+  const inp = host.querySelector('input[name=q]'); if (inp) inp.blur();
+}
+async function placeSearchGo(q){
+  const m = UI.modal; if (!m || m.type !== 'placepick') return;
+  q = String(q || '').trim(); if (!q){ m.status = 'Vpiši naslov ali ime.'; m.err = true; placeRefresh(m); return; }
+  const t = placeTarget(m.key); if (!t) return;
+  m.q = q; m.err = false; m.status = 'Iščem …'; m.res = []; placeRefresh(m);
+  try {
+    if (!GEOC.enabled()) throw new Error('Iskanje naslovov je izklopljeno (Nastavitve → Izračun). Točko izberi na zemljevidu.');
+    const list = await GEOC.placeFind(q, placeCenter(t), 150);
+    if (UI.modal !== m) return;
+    m.res = list; m.status = list.length ? `${list.length} ${list.length === 1 ? 'zadetek' : list.length < 5 ? 'zadetki' : 'zadetkov'}: izberi pravega ali se dotakni zemljevida.` : 'Ni zadetkov. Poskusi z drugim zapisom (npr. »Černelčeva cesta 8, Brežice«) ali se dotakni zemljevida.';
+    m.err = !list.length;
+    const v = MAP.views[m.mk]; if (v){ v.user = false; v.fitted = false; }
+  } catch(e){ if (UI.modal !== m) return; m.status = (e && e.message) || 'Iskanje ni uspelo.'; m.err = true; }
+  placeRefresh(m);
+}
+function placeUse(i){
+  const m = UI.modal; if (!m || m.type !== 'placepick') return; const r = (m.res || [])[+i]; if (!r) return;
+  m.pick = [r.lon, r.lat]; m.status = ''; m.err = false;
+  const v = MAP.views[m.mk]; if (v){ v.lon = r.lon; v.lat = r.lat; v.zoom = Math.max(v.zoom || 0, 17); v.user = true; }
+  placeRefresh(m);
+}
+function placeSave(){
+  const m = UI.modal; if (!m || m.type !== 'placepick' || !m.pick) return; const t = placeTarget(m.key); if (!t) return;
+  const [lon, lat] = m.pick;
+  if (t.kind === 'poi'){ S.placeGeo = S.placeGeo || {}; S.placeGeo[t.key] = [lat, lon, 'rocno', new Date().toISOString(), 'ročno izbrano na zemljevidu']; PGEO.tried.add(t.key); applyPlaceGeo(); }
+  else { const x = S.places[t.i]; x.lat = lat; x.lon = lon; }
+  audit('ustanova.tocka.nastavljena', {}); save(); UI.modal = null; renderModal(); rerender(); toast('Točka shranjena: razpored in razdalje jo upoštevajo');
+}
+function placeReset(){
+  const m = UI.modal; if (!m || m.type !== 'placepick') return; const t = placeTarget(m.key); if (!t) return;
+  if (t.kind === 'poi'){ if (S.placeGeo) delete S.placeGeo[t.key]; PGEO.tried.delete(t.key); applyPlaceGeo(); }
+  else { const x = S.places[t.i]; x.lat = ''; x.lon = ''; if (S.placeGeo) delete S.placeGeo[t.key]; PGEO.tried.delete(t.key); }
+  audit('ustanova.tocka.ponastavljena', {}); save(); m.pick = null; m.status = 'Točka je ponastavljena (samodejno iskanje jo poišče znova).'; m.err = false; rerender(); placeRefresh(m);
+}
+/* Kartica postaje (izhodišče vseh voženj): vedno vidna na vrhu zavihka Klinike */
+function stationCard(){
+  const g = pgOf(BASE_POI.n), osm = `https://www.openstreetmap.org/?mlat=${BASE_POI.lat}&mlon=${BASE_POI.lon}#map=18/${BASE_POI.lat}/${BASE_POI.lon}`;
+  const chip = g ? (g[2] === 'rocno' ? '<span class="chip ok">točka ročno nastavljena</span>' : `<span class="chip ${g[2] === 'hisna' ? 'ok' : 'warn'}">točka iz OpenStreetMap${g[2] === 'hisna' ? '' : ' (samo ulica)'}</span>`) : '<span class="chip warn">točka ni preverjena</span>';
+  const busy = PGEO.info().running;
+  return `<div class="card card-pad stack" id="pl-station"><div class="card-head" style="margin:0"><h3>Reševalna postaja (ZD Brežice): izhodišče voženj</h3>${chip}</div>
+    <p class="hint" style="margin:0">Od te točke se začne in na njej konča vsaka vožnja v razporedu, na zemljevidu in pri razdaljah. ${g ? '' : 'Vgrajena točka je približna in lahko stoji na napačnem mestu. '}Točko <b>izberi na zemljevidu</b> ali jo poišči po naslovu (po poslovnem registru je sedež ZD Brežice na Černelčevi cesti 8; Urgentni center z NMP je na Černelčevi cesti 17, SB Brežice na 15): če postaja stoji drugje, se dotakni prave točke.</p>
+    <div class="row"><button type="button" class="btn primary" data-act="placePick" data-k="${esc(BASE_POI.n)}">Določi točko na zemljevidu</button><button type="button" class="btn" data-act="pgeoOne" data-k="${esc(BASE_POI.n)}" ${busy || !GEOC.enabled() ? 'disabled' : ''}>Poišči po naslovu</button><a class="btn sm ghost" href="${osm}" target="_blank" rel="noopener">Odpri na zemljevidu</a></div></div>`;
+}
+
 /* =====================================================================
    DOGODKI, PRIJAVA, ZAČETNI PODATKI, ZAGON
    ===================================================================== */
@@ -7553,13 +7722,13 @@ window.addEventListener('hashchange', () => { const v = (location.hash || '').sl
 
 /* ---------- Izvedba akcij ---------- */
 const dutyList = date => (S.duty[date] = S.duty[date] || []);
-function addDuty(date, name, team){
+function addDuty(date, name, team, izm){
   const list = dutyList(date); if (list.some(d => norm(d.name) === norm(name))) return false;
   const standby = isStandby(date);
   const tm = standby ? 'pripravljenost' : (team || 'redna');
   const nV = list.filter(d => d.team === tm && d.role !== 'spremljevalec' && !isHelperRole(d.role)).length, nE = list.filter(d => d.team === tm && d.role === 'spremljevalec').length;
   const st = S.staff.find(s => norm(s.name) === norm(name));
-  list.push({ id:uid(), name:name.trim(), staffId:st ? st.id : '', team: standby ? 'pripravljenost' : (team || 'redna'), role: (tm === 'NN' || tm === 'pripravljenost') && nV > nE ? 'spremljevalec' : 'voznik', from:'', to:'', ot:0, vehicleId:'' });
+  list.push({ id:uid(), name:name.trim(), staffId:st ? st.id : '', team: standby ? 'pripravljenost' : (team || 'redna'), role: (tm === 'NN' || tm === 'pripravljenost') && nV > nE ? 'spremljevalec' : 'voznik', izm:(S.shifts || []).some(x => x.id === (izm || (st && st.izm))) ? (izm || st.izm) : '', from:'', to:'', ot:0, vehicleId:'' });
   return true;
 }
 function setPath(path, el){
@@ -7782,9 +7951,17 @@ document.addEventListener('click', async e => {
       rerender(); break; }
     case 'reassign': { const hit = rideById(date, el.dataset.id); if (hit){ hit.r.status = 'nova'; hit.r.pin = ''; hit.r.runKey = ''; save(); toast('Prevoz je vrnjen v razpored. Objavi razpored znova.'); rerender(); } break; }
     case 'toggleStaffDummy': break;
-    case 'toggleStaff': { const s = S.staff.find(x => x.id === el.dataset.id); if (!s) break; const list = dutyList(UI.dDate); const i = list.findIndex(d => norm(d.name) === norm(s.name)); if (i >= 0) list.splice(i, 1); else addDuty(UI.dDate, s.name, s.team); save(); rerender(); break; }
+    case 'toggleStaff': { const s = S.staff.find(x => x.id === el.dataset.id); if (!s) break; const list = dutyList(UI.dDate); const i = list.findIndex(d => norm(d.name) === norm(s.name)); if (i >= 0) list.splice(i, 1); else addDuty(UI.dDate, s.name, s.team, s.izm); save(); rerender(); break; }
+    case 'setIzm': { const d = dutyList(UI.dDate)[+el.dataset.i]; if (d){ d.izm = el.dataset.v || ''; save(); rerender(); } break; }
+    case 'delShift': { const x = S.shifts[+el.dataset.i]; if (x && !SHIFT_SEED.some(y => y.id === x.id)){ S.shifts.splice(+el.dataset.i, 1); Object.values(S.duty).forEach(l => (l || []).forEach(d => { if (d.izm === x.id) d.izm = ''; })); S.staff.forEach(s => { if (s.izm === x.id) s.izm = ''; }); save(); rerender(); } break; }
+    case 'placePick': openPlacePick(el.dataset.k); break;
+    case 'placeUse': placeUse(el.dataset.i); break;
+    case 'placeSave': placeSave(); break;
+    case 'placeReset': placeReset(); break;
+    case 'pgeoOne': PGEO.run({ only:el.dataset.k }).then(() => { const g = pgOf(el.dataset.k); toast(g ? 'Točka najdena: preveri jo na zemljevidu' : 'Naslova ni bilo mogoče najti: izberi točko na zemljevidu'); rerender(); }); rerender(); break;
+    case 'dayMapRetry': { DAYMAP.fail.clear(); DAYMAP.tries = 0; DAYMAP.tag = ''; try { ROUTE.retry(); } catch(e){} loadDayPaths(UI.dDate, true); break; }
     case 'rmDuty': dutyList(UI.dDate).splice(+el.dataset.i, 1); save(); rerender(); break;
-    case 'copyDuty': { const prev = S.duty[addDays(UI.dDate, -1)] || []; if (!prev.length){ toast('Prejšnji dan nima vpisanega osebja'); break; } let n = 0; prev.forEach(d => { if (addDuty(UI.dDate, d.name, d.team === 'pripravljenost' ? 'redna' : d.team)) n++; }); save(); rerender(); toast(n ? `Kopiranih ${n} zaposlenih` : 'Vsi so že vpisani'); break; }
+    case 'copyDuty': { const prev = S.duty[addDays(UI.dDate, -1)] || []; if (!prev.length){ toast('Prejšnji dan nima vpisanega osebja'); break; } let n = 0; prev.forEach(d => { if (addDuty(UI.dDate, d.name, d.team === 'pripravljenost' ? 'redna' : d.team, d.izm)) n++; }); save(); rerender(); toast(n ? `Kopiranih ${n} zaposlenih` : 'Vsi so že vpisani'); break; }
     case 'copyPlan': copyText(planText(UI.dDate), 'Razpored kopiran'); break;
     case 'applyReview': applyReview(); break;
     case 'pgeoRun': PGEO.run({ force:el.dataset.force === '1' }); rerender(); break;
@@ -8084,7 +8261,9 @@ document.addEventListener('submit', async e => {
       const i2 = $('#quickIn'); if (i2) i2.focus();
       toast(`Vpisano (št. ${rideById(UI.date, r.id).nr}): ${r.name || r.to || r.from}${r.time ? ' ob ' + r.time : ''}`);
     }
-    else if (kind === 'addDuty'){ const name = (fd.get('name') || '').trim(); if (!name) return; if (!S.staff.some(s => norm(s.name) === norm(name))) S.staff.push({ id:uid(), name, team:'redna', userId:'' }); addDuty(UI.dDate, name, (S.staff.find(s => norm(s.name) === norm(name)) || {}).team); save(); rerender(); }
+    else if (kind === 'addDuty'){ const name = (fd.get('name') || '').trim(); if (!name) return; if (!S.staff.some(s => norm(s.name) === norm(name))) S.staff.push({ id:uid(), name, team:'redna', userId:'' }); addDuty(UI.dDate, name, (S.staff.find(s => norm(s.name) === norm(name)) || {}).team, fd.get('izm') || ''); save(); rerender(); }
+    else if (kind === 'placeSearch'){ placeSearchGo(fd.get('q')); }
+    else if (kind === 'addShift'){ const id = String(fd.get('id') || '').trim().replace(/\s+/g, '').slice(0, 12); if (!id) return; if ((S.shifts || []).some(x => x.id.toLowerCase() === id.toLowerCase())){ toast('Izmena »' + id + '« že obstaja'); return; } S.shifts.push({ id, from:'', to:'', dia:'' }); save(); rerender(); toast('Izmena »' + id + '« dodana: nastavi ure in dializo v tabeli'); }
     else if (kind === 'addNotice'){ S.notices.push({ id:uid(), vehicleId:fd.get('vehicleId'), tip:fd.get('tip'), from:fd.get('from'), to:fd.get('to') || '', note:(fd.get('note') || '').trim(), closed:false }); save(); render(); toast('Posebnost dodana'); }
     else if (kind === 'diaAdd'){ const p = patientById(fd.get('pid')); if (!p){ toast('Izberi pacienta'); return; } p.dt = { t:fd.get('t') === 'pop' ? 'pop' : 'dop', d:[1, 3, 5] }; save(); rerender(); toast(`${p.name}: dodan na dializo (pon, sre, pet). Popravi dneve po potrebi.`); }
     else if (kind === 'addStaff'){ const name = (fd.get('name') || '').trim(); if (name){ S.staff.push({ id:uid(), name, team:fd.get('team'), userId:'' }); save(); rerender(); } }

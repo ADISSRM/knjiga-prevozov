@@ -175,6 +175,7 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
     await page.waitForFunction(() => !document.querySelector('.imap[data-map^="day|"] .imap-line.est'), null, { timeout: 8000 }).catch(() => {}); // poti po cestah prispejo ena za drugo; počakaj, da ni več ocenjenih
     const dm = await page.$eval('.imap[data-map^="day|"]', e => ({ lines:e.querySelectorAll('.imap-line').length, est:e.querySelectorAll('.imap-line.est').length, pins:e.querySelectorAll('.imap-pin').length, leg:e.parentElement.querySelector('.rleg').textContent, chips:document.querySelectorAll('.daymap-legend .chip').length }));
     ok('zemljevid dneva: vse vožnje po cestah, barva po vozilu in gumbi za vozila', dm.lines >= 2 && dm.est === 0 && dm.pins >= 4 && dm.chips >= 2, JSON.stringify({ lines:dm.lines, est:dm.est, pins:dm.pins, chips:dm.chips }));
+    ok('zemljevid dneva: cestna geometrija je polna (overview=full, ne poenostavljena) in legenda omenja vrnitev na postajo', seen.some(x => /overview=full/.test(x.url)) && !seen.some(x => /overview=simplified/.test(x.url)) && /z vrnitvijo na postajo/.test(dm.leg), dm.leg.slice(0, 160));
     await (await page.$('details[data-sect="daymap"]')).scrollIntoViewIfNeeded(); await (await page.$('details[data-sect="daymap"]')).screenshot({ path: OUT + '/2-daymap.png' });
     await page.click('.daymap-legend .chip:first-child'); await page.waitForTimeout(200);
     const dm2 = await page.$eval('.imap[data-map^="day|"]', e => e.querySelectorAll('.imap-line').length); ok('zemljevid dneva: izklop vozila skrije njegove poti', dm2 < dm.lines, dm.lines + ' → ' + dm2);
@@ -220,6 +221,14 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
   ok('izpad: km označeni kot ocena', /ocena/.test(km3), km3);
   ok('izpad: razpored se kljub temu sestavi', (await page.$$('.trip')).length >= 2);
   await page.screenshot({ path: OUT + '/4-down.png', fullPage: true });
+  await page.click('details[data-sect="daymap"] > summary');
+  await page.waitForSelector('[data-act="dayMapRetry"]', { timeout: 30000 });
+  const dmo = await page.$eval('.imap[data-map^="day|"]', e => ({ est:e.querySelectorAll('.imap-line.est').length, leg:e.parentElement.querySelector('.rleg').textContent }));
+  ok('zemljevid dneva ob izpadu: poti so črtkane (orientacija), legenda pove, da to ni cesta, in ponudi »Poskusi znova«', dmo.est >= 1 && /črtkano/.test(dmo.leg) && /ni bilo mogoče naložiti/.test(dmo.leg) && !/Failed to fetch/.test(dmo.leg), dmo.leg.slice(0, 200));
+  routeMode = 'ok'; await page.click('[data-act="dayMapRetry"]');
+  await page.waitForFunction(() => /Vse vožnje/.test(document.querySelector('.imap[data-map^="day|"]')?.parentElement.querySelector('.rleg')?.textContent || ''), null, { timeout: 30000 });
+  ok('zemljevid dneva: »Poskusi znova« po vrnitvi povezave naloži vse poti po cestah', await page.$eval('.imap[data-map^="day|"]', e => e.querySelectorAll('.imap-line.est').length === 0));
+  await page.click('details[data-sect="daymap"] > summary');
   routeMode = 'ok'; await page.click('[data-act="routeRetry"]').catch(() => {});
   await page.waitForTimeout(4000);
   const rb4 = (await txt('.routebar'))[0] || '';
@@ -911,7 +920,7 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
   /* v2_12: izmene, nastavitve razporeda, obremenitev, ročni popravek z oceno, obveščanje pacientov */
   await page.click('[data-nav="nastavitve"]'); await page.click('[data-act="setTab"][data-k="zaposleni"]'); await page.waitForSelector('select[data-path="shifts.0.dia"]', { state:'attached' });
   const p12a = await page.evaluate(() => ({ ids:S.shifts.map(x => x.id).join(','), rows:document.querySelectorAll('select[data-path^="shifts."][data-path$=".dia"]').length, dia:S.shifts.map(x => x.dia).join(',') }));
-  ok('izmene: v nastavitvah so Sa, SaD4, D1, D2, D3 (5 vrstic), dializni termin SaD4/D2 popoldne, D1/D3 dopoldne', p12a.ids === 'Sa,SaD4,D1,D2,D3' && p12a.rows === 5 && p12a.dia === ',pop,dop,pop,dop', JSON.stringify(p12a));
+  ok('izmene: v nastavitvah so Sa, SaD4, D1, D2, D3 (5 vrstic), Sa dializa v obeh terminih, SaD4/D2 popoldne, D1/D3 dopoldne', p12a.ids === 'Sa,SaD4,D1,D2,D3' && p12a.rows === 5 && p12a.dia === 'vse,pop,dop,pop,dop', JSON.stringify(p12a));
   await page.fill('input[data-path="shifts.3.from"]', '12:00'); await page.press('input[data-path="shifts.3.from"]', 'Tab'); await page.fill('input[data-path="shifts.3.to"]', '20:00'); await page.press('input[data-path="shifts.3.to"]', 'Tab');
   const p12b = await page.evaluate(() => S.shifts[3]);
   ok('izmene: začetek in konec izmene D2 se shranita', p12b.from === '12:00' && p12b.to === '20:00', JSON.stringify(p12b));
@@ -928,10 +937,10 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
     S.dayRules[d] = { mode:'samodejno' }; rev++; rerender();
   });
   await page.waitForSelector('details[data-sect=notify]', { state:'attached' });
-  const p12d = await page.evaluate(() => ({ wl:document.querySelectorAll('.wl li').length, crews:computePlan(UI.dDate).crews.length, izmSel:document.querySelectorAll('select[data-duty=izm]').length, izmOpts:[...document.querySelector('select[data-duty=izm]').options].map(o => o.value).join(','), nrow:document.querySelectorAll('.nrow').length, tel:document.querySelectorAll('.nrow a[href^="tel:"]').length, sms:document.querySelectorAll('.nrow a[href^="sms:"]').length, sum:document.querySelector('details[data-sect=notify] summary').textContent, ready:document.querySelectorAll('.eta[title="Pacient naj bo pripravljen"]').length }));
+  const p12d = await page.evaluate(() => ({ wl:document.querySelectorAll('.wl li').length, crews:computePlan(UI.dDate).crews.length, izmSel:document.querySelectorAll('.duty-item .izm').length, izmOpts:[...document.querySelector('.duty-item .izm').querySelectorAll('button[data-v]')].map(o => o.dataset.v).join(','), nrow:document.querySelectorAll('.nrow').length, tel:document.querySelectorAll('.nrow a[href^="tel:"]').length, sms:document.querySelectorAll('.nrow a[href^="sms:"]').length, sum:document.querySelector('details[data-sect=notify] summary').textContent, ready:document.querySelectorAll('.eta[title="Pacient naj bo pripravljen"]').length }));
   await page.screenshot({ path: OUT + '/v212-dispecer.png', fullPage: true });
   ok('dispečer: kartica »Obremenitev posadk« ima vrstico za vsako posadko', p12d.wl > 0 && p12d.wl === p12d.crews, JSON.stringify(p12d));
-  ok('dispečer: pri zaposlenem je izbira izmene (brez, Sa, SaD4, D1, D2, D3)', p12d.izmSel === 2 && p12d.izmOpts === ',Sa,SaD4,D1,D2,D3', p12d.izmOpts);
+  ok('dispečer: pri vsakem zaposlenem so vidni gumbi za izmeno (brez, Sa, SaD4, D1, D2, D3), brez odpiranja podrobnosti', p12d.izmSel === 2 && p12d.izmOpts === ',Sa,SaD4,D1,D2,D3', p12d.izmOpts);
   ok('obvestilo pacientom: ena vrstica na prevoz, z gumboma Pokliči in SMS, 0/3 obveščenih; pri vožnji je napisano, do kdaj mora biti pacient pripravljen', p12d.nrow === 3 && p12d.tel === 3 && p12d.sms === 3 && /0\/3 obveščenih/.test(p12d.sum) && p12d.ready >= 1, JSON.stringify(p12d));
   const p12k = await page.evaluate(() => decodeURIComponent(document.querySelector('.nrow a[href^="sms:"]').getAttribute('href')));
   ok('obvestilo pacientom: SMS vsebuje uro prihoda reševalcev in uro pripravljenosti (10 min prej)', /pripravljeni do \d\d:\d\d/.test(p12k) && /okoli \d\d:\d\d/.test(p12k), p12k.slice(0, 160));
@@ -943,7 +952,7 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
   const p12f = await page.evaluate(() => ({ chg:document.querySelectorAll('.nrow.chg').length, txt:document.querySelector('.nrow.chg') ? document.querySelector('.nrow.chg').textContent : '' }));
   ok('obvestilo pacientom: če se ura spremeni po obvestilu, vrstica to pokaže (obvesti znova)', p12f.chg === 1 && /spremenil/.test(p12f.txt), p12f.txt.slice(0, 120));
   await page.evaluate(() => document.querySelectorAll('.duty-item details.more').forEach(d => { d.open = true; }));
-  await page.selectOption('select[data-duty=izm] >> nth=0', 'D2');
+  await page.click('.duty-item >> nth=0 >> .izm button[data-v="D2"]');
   const p12i = await page.evaluate(() => ({ izm:S.duty[UI.dDate][0].izm, dia:computePlan(UI.dDate).crews.map(c => c.dia + '/' + c.izm).join(',') }));
   ok('izmena pri zaposlenem: D2 se shrani in posadka dobi popoldanski dializni termin', p12i.izm === 'D2' && /pop\/D2/.test(p12i.dia), JSON.stringify(p12i));
   const p12j = await page.evaluate(() => ({ r:ensureDay(UI.dDate)[0].pin || '', n:document.querySelectorAll('select[data-act=pin]').length }));
@@ -961,6 +970,82 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
   await page.selectOption('select[data-act=pin] >> nth=0', '');
   ok('ročni popravek: izbira »Samodejno« takoj odstrani pripetost (brez vprašanja)', await page.evaluate(() => ensureDay(UI.dDate).every(r => !r.pin)));
   await page.evaluate(() => { delete S.dayRules[UI.dDate]; S.duty[UI.dDate] = []; ensureDay(UI.dDate).forEach(r => { r.name = ''; r.from = ''; r.to = ''; r.time = ''; r.phone = ''; r.notified = null; }); rev++; UI.dDate = todayStr(); rerender(); });
+
+  /* v2_12_1: lastne izmene, običajna izmena zaposlenega, kartica postaje, izbira točke na zemljevidu */
+  await page.click('[data-nav="nastavitve"]'); await page.click('[data-act="setTab"][data-k="zaposleni"]'); await page.waitForSelector('form[data-form=addShift]', { state:'attached' });
+  await page.fill('form[data-form=addShift] input[name=id]', 'D4x'); await page.click('form[data-form=addShift] button[type=submit]');
+  const q1 = await page.evaluate(() => ({ ids:S.shifts.map(x => x.id).join(','), del:document.querySelectorAll('[data-act=delShift]').length }));
+  ok('izmene: dodana lastna izmena (D4x) z gumbom za brisanje; vgrajene izmene se ne brišejo', q1.ids === 'Sa,SaD4,D1,D2,D3,D4x' && q1.del === 1, JSON.stringify(q1));
+  await page.evaluate(() => { if (!S.staff.length){ S.staff.push({ id:uid(), name:'Voznik A', team:'redna', userId:'' }); save(); rerender(); } });
+  await page.waitForSelector('select[data-path="staff.0.izm"]', { state:'attached' });
+  await page.selectOption('select[data-path="staff.0.izm"]', 'D3');
+  await page.evaluate(() => { UI.dDate = '2027-03-02'; S.duty[UI.dDate] = []; rev++; });
+  await page.click('[data-nav="dispecer"]'); await page.waitForSelector('[data-act="toggleStaff"]', { state:'attached' });
+  await page.click('[data-act="toggleStaff"] >> nth=0');
+  const q2 = await page.evaluate(() => ({ izm:(S.duty[UI.dDate] || [])[0] && S.duty[UI.dDate][0].izm, pressed:document.querySelector('.duty-item .izm button[aria-pressed="true"]')?.dataset.v, chip:document.querySelector('[data-act="toggleStaff"]').textContent }));
+  ok('zaposleni: običajna izmena (D3) se ob dodajanju na dan prenese in je pri zaposlenem vidno označena', q2.izm === 'D3' && q2.pressed === 'D3' && /D3/.test(q2.chip), JSON.stringify(q2));
+  await page.click('.duty-item >> nth=0 >> .izm button[data-v="D4x"]');
+  ok('izmena: lastna izmena je med gumbi in jo je mogoče izbrati', await page.evaluate(() => S.duty[UI.dDate][0].izm === 'D4x'));
+  await page.fill('form[data-form=addDuty] input[name=name]', 'Voznik B'); await page.selectOption('form[data-form=addDuty] select[name=izm]', 'SaD4'); await page.click('form[data-form=addDuty] button[type=submit]');
+  ok('dodajanje zaposlenega na dan: izmena se izbere že v obrazcu', await page.evaluate(() => (S.duty[UI.dDate] || []).some(d => d.name === 'Voznik B' && d.izm === 'SaD4')));
+  await page.screenshot({ path: OUT + '/v2121-izmene.png' });
+  await page.evaluate(() => { S.duty[UI.dDate] = []; rev++; UI.dDate = todayStr(); });
+  await page.click('[data-nav="nastavitve"]'); await page.click('[data-act="setTab"][data-k="zaposleni"]'); await page.waitForSelector('[data-act=delShift]', { state:'attached' });
+  await page.click('[data-act=delShift]');
+  ok('izmene: izbris lastne izmene jo odstrani tudi pri zaposlenem (običajna izmena se pobriše)', await page.evaluate(() => S.shifts.every(x => x.id !== 'D4x') && S.staff.every(x => x.izm !== 'D4x')));
+  await page.selectOption('select[data-path="staff.0.izm"]', '');
+
+  await page.click('[data-act="setTab"][data-k="ustanove"]'); await page.waitForSelector('#pl-station', { state:'attached' });
+  const sx0 = await page.evaluate(() => ({ h:document.querySelector('#pl-station h3').textContent, first:document.querySelector('#pl-station') === document.querySelector('.stack > .card, .stack > .card-pad'), btn:!!document.querySelector('#pl-station [data-act=placePick]'), chip:document.querySelector('#pl-station .chip').textContent, nm:BASE_POI.n }));
+  ok('klinike: na vrhu je kartica postaje (ZD Brežice) z gumbom za izbiro točke na zemljevidu', /ZD Brežice/.test(sx0.h) && sx0.first && sx0.btn, JSON.stringify(sx0));
+  const bpBefore = await page.evaluate(() => ({ lat:BASE_POI.lat, lon:BASE_POI.lon }));
+  const nSt = nseen.length;
+  await page.click('#pl-station [data-act=pgeoOne]');
+  await page.waitForFunction(() => !PGEO.info().running && pgOf(BASE_POI.n), null, { timeout: 30000 });
+  const sx1 = await page.evaluate(() => ({ g:pgOf(BASE_POI.n), lat:BASE_POI.lat, lon:BASE_POI.lon, q:null }));
+  const qb = nseen.slice(nSt).map(x => decodeURIComponent(new URL(x.url).searchParams.get('q') || ''));
+  ok('postaja: točka se poišče po naslovu (Černelčeva cesta 8), uporabi kot izhodišče in strežniku gre samo naslov', Math.abs(sx1.lat - 45.9070) < 1e-6 && Math.abs(sx1.lon - 15.5990) < 1e-6 && qb.length >= 1 && qb.every(q => /Černelčeva cesta 8/.test(q)), JSON.stringify({ sx1, qb }));
+  /* izbira točke na zemljevidu */
+  await page.click('#pl-station [data-act=placePick]');
+  await page.waitForSelector('#modal:not([hidden]) .modal .imap .imap-vp'); await page.waitForFunction(() => /Trenutna točka/.test(document.querySelector('[data-role=ppst]').textContent), null, { timeout: 10000 });
+  const pp0 = await page.evaluate(() => ({ save:document.querySelector('[data-act=placeSave]').disabled, reset:document.querySelector('[data-act=placeReset]').disabled, title:document.querySelector('#mTitle').textContent }));
+  ok('izbira točke: okno pove trenutno točko, »Shrani« je izklopljeno, dokler ni izbrana nova točka', pp0.save === true && /ZD Brežice|postaja/i.test(pp0.title), JSON.stringify(pp0));
+  await page.screenshot({ path: OUT + '/v2121-izbira-tocke.png' });
+  const bbp = await page.locator('#modal .imap-vp').boundingBox();
+  await page.mouse.click(bbp.x + bbp.width / 2 + 50, bbp.y + bbp.height / 2 + 30); await page.waitForTimeout(150);
+  const pp1 = await page.evaluate(() => ({ pick:UI.modal.pick, save:document.querySelector('[data-act=placeSave]').disabled, st:document.querySelector('[data-role=ppst]').textContent, newPin:!!document.querySelector('#modal .imap-pin.do') }));
+  ok('izbira točke: dotik zemljevida izbere novo točko, pokaže jo in omogoči »Shrani«', pp1.pick && pp1.save === false && /Nova točka je izbrana/.test(pp1.st) && pp1.newPin, JSON.stringify(pp1));
+  await page.click('[data-act=placeSave]');
+  const pp2 = await page.evaluate(pk => ({ g:pgOf(BASE_POI.n), lat:BASE_POI.lat, lon:BASE_POI.lon, modal:document.querySelector('#modal').hidden, chip:document.querySelector('#pl-station .chip').textContent, pick:pk }), pp1.pick);
+  ok('izbira točke: shranjena točka postaje je »ročna« in je takoj izhodišče (BASE_POI)', pp2.g && pp2.g[2] === 'rocno' && Math.abs(pp2.lat - pp1.pick[1]) < 1e-6 && Math.abs(pp2.lon - pp1.pick[0]) < 1e-6 && pp2.modal && /ročno/.test(pp2.chip), JSON.stringify(pp2));
+  ok('izbira točke: ročna točka se razlikuje od prejšnje (premik)', Math.abs(pp2.lat - sx1.lat) > 1e-5 || Math.abs(pp2.lon - sx1.lon) > 1e-5);
+  await page.evaluate(() => PGEO.run({ force:true })); await page.waitForFunction(() => !PGEO.info().running, null, { timeout: 60000 });
+  const pp3 = await page.evaluate(() => ({ g:pgOf(BASE_POI.n), lat:BASE_POI.lat }));
+  ok('ročna točka se ob ponovnem iskanju točk (tudi »vse znova«) ne prepiše', pp3.g[2] === 'rocno' && Math.abs(pp3.lat - pp2.lat) < 1e-9, JSON.stringify(pp3));
+  /* iskanje v oknu */
+  await page.click('#pl-station [data-act=placePick]'); await page.waitForSelector('#modal:not([hidden]) form[data-form=placeSearch]');
+  await page.fill('#modal form[data-form=placeSearch] input[name=q]', 'Černelčeva cesta 15, Brežice'); await page.click('#modal form[data-form=placeSearch] button[type=submit]');
+  await page.waitForSelector('#modal [data-act=placeUse]', { timeout: 15000 });
+  await page.click('#modal [data-act=placeUse] >> nth=0');
+  const pp4 = await page.evaluate(() => ({ pick:UI.modal.pick, rows:document.querySelectorAll('#modal [data-act=placeUse]').length }));
+  ok('izbira točke: iskanje po naslovu da zadetek, ki ga ena izbira prenese v novo točko', pp4.rows >= 1 && pp4.pick && Math.abs(pp4.pick[1] - 45.9078) < 1e-6 && Math.abs(pp4.pick[0] - 15.6004) < 1e-6, JSON.stringify(pp4));
+  ok('izbira točke: z iskanjem se ročna točka še ne spremeni (spremeni jo šele »Shrani«)', await page.evaluate(lat => Math.abs(BASE_POI.lat - lat) < 1e-9, pp2.lat));
+  await page.click('#modal [data-act=placeReset]');
+  const pp5 = await page.evaluate(() => ({ g:pgOf(BASE_POI.n), lat:BASE_POI.lat }));
+  ok('izbira točke: »Ponastavi na samodejno« odstrani ročno točko postaje in vrne vgrajeno ali najdeno točko', !pp5.g || pp5.g[2] !== 'rocno', JSON.stringify(pp5));
+  await page.click('#modal .pickbar [data-act=closeModal]'); await page.waitForTimeout(100);
+  /* klinika: gumb v vrstici tabele */
+  const clinicBtn = page.locator('.edtable [data-act=placePick]').first();
+  ok('klinike: v tabeli klinik je pri vsaki vrstici gumb »Izberi na zemljevidu«', (await clinicBtn.count()) >= 1);
+  await page.locator('.edtable details.menu:has([data-act=placePick]) > summary').first().click();
+  await clinicBtn.click(); await page.waitForSelector('#modal:not([hidden]) .modal .imap .imap-vp');
+  const bbc = await page.locator('#modal .imap-vp').boundingBox();
+  await page.mouse.click(bbc.x + bbc.width / 2 - 40, bbc.y + bbc.height / 2 - 20); await page.waitForTimeout(150);
+  const pkey = await page.evaluate(() => UI.modal.key);
+  await page.click('[data-act=placeSave]');
+  const cpl = await page.evaluate(k => { const t = placeTarget(k); const c = t && placeCur(t); return c ? { src:c.src, lat:c.lat, lon:c.lon } : null; }, pkey);
+  ok('klinike: z izbiro na zemljevidu se pri kliniki/ustanovi shrani ročna točka, ki jo geo() takoj uporabi', cpl && cpl.src === 'rocno' && await page.evaluate(([k, la]) => Math.abs(geo(k).lat - la) < 1e-9, [pkey, cpl && cpl.lat]), JSON.stringify({ pkey, cpl }));
+  await page.screenshot({ path: OUT + '/v2121-klinike.png', fullPage: true });
 
   // objava razporeda: lokalni način nima Firebase, zato samo preveri, da gumb ne sproži napake
   ok('brez zunanjih klicev razen OSRM', external.length === 0, external.slice(0, 3).join(', '));

@@ -102,10 +102,15 @@ function pairCrews(date){
   const drivers = duty.filter(d => !isHelperRole(roleOf(d)) && (split || roleOf(d) !== 'spremljevalec'));
   const escorts = split ? [] : duty.filter(d => roleOf(d) === 'spremljevalec');
   const needLeze = (S.rides[date] || []).some(r => isFilled(r) && !r.done && !r.odpovedano && r.status !== 'preklicana' && r.mode === 'leze');
+  const diaOn = new Set((S.rides[date] || []).filter(r => isFilled(r) && r.dia && !r.done && !r.odpovedano && r.status !== 'preklicana').map(r => diaTermOf(r.dia)));
   const take = (d, v) => {
     used.add(v.id);
     const sd = shiftDef(d.izm), from = d.from || (sd && sd.from) || '', to = d.to || (sd && sd.to) || '';
-    const shift = toMin(from) ?? toMin(S.settings.shift) ?? 360;
+    let shift = toMin(from) ?? toMin(S.settings.shift) ?? 360;
+    if (!from && sd && sd.dia){   // dializna izmena brez vpisanega začetka: začne DIA_LEAD min pred prvim terminom dialize tega dne, da dializa ni v zamudi zaradi privzetega začetka izmene
+      const ts = (sd.dia === 'vse' ? ['dop', 'pop'] : [sd.dia]).filter(k => diaOn.has(k)).map(k => toMin(((S.settings.diaT || {})[k] || {}).start)).filter(x => x != null);
+      if (ts.length) shift = Math.min(shift, Math.max(0, Math.min(...ts) - DIA_LEAD));
+    }
     const explicit = !!(from || to);
     let end = null;
     if (explicit && S.rules.enforceShift){ end = to ? toMin(to) : shift + (S.rules.shiftHours || 8) * 60; if (end != null && end <= shift) end += 1440; }
@@ -595,6 +600,7 @@ function planLevel(date, level, opts = {}){
     }
     const stages = (level === 1 || t.force || t.lvl) ? [0, 1] : [0];
     const isDia = t.rides.some(r => r.dia);
+    const diaCrewFor = tt => crews.some(x => x.dia && (x.dia === 'vse' || tt.rides.some(r => r.dia === x.dia)));   // ta dan je posadka z dializno izmeno za ta termin
     const farKm = nnLimit > 0 ? Math.max(0, ...t.ev.visit.map(p => leg(baseG, p).km), ...t.ev.order.map(r => leg(baseG, r.from).km)) : 0;
     let best = null, capOk = false, shiftBlocked = false, lezNoTeam = false, shiftNeed = null, shiftCrew = null;
     const waitTolT = t.kind === 'from' && t.rides.every(r => r.relayRet) ? (+S.settings.relayWait || 45) : cfgS.waitTol;   // po predaji pacient po pregledu počaka na drugo posadko dlje kot pri navadnem odvozu
@@ -629,7 +635,12 @@ function planLevel(date, level, opts = {}){
             else cost += c.trips.some(x => x.dia) ? (sl.next && sl.next.dia ? 12 : 0) : 6;   // po koncu dializnih voženj je posadka prosta za sede prevoze; med njimi le, če je vrzel dovolj velika
           }
           if (c.vehicle.fn === 'nn'){ if (c.team === 'NN') cost -= 15; else if (hasNN) cost += 20; }   // vozilo »primarno NN« (npr. Avto 17): NN ekipa ga uporablja kar največ (do ~75 min več dela kot ostali), druge ekipe šele po potrebi
-          if (c.dia){ if (isDia) cost += t.rides.some(r => r.dia === c.dia) ? -20 : 10; else cost += opts.gaps ? 4 : 12; }   // dializna izmena (D1, D2 …) vozi svoj termin dialize
+          /* dializna izmena (Sa, SaD4, D1, D2, D3 …): PRVO dializa svojega termina (prevoz tja in nazaj ob uri termina), druge prevoze šele v vrzelih (po vrnitvi na postajo,
+             med dializo) ali po koncu dialize; posadka brez ustrezne izmene vozi dializo samo, če izmenska posadka ne more (kapaciteta, ura) */
+          if (isDia){
+            const own = c.dia && (c.dia === 'vse' || t.rides.some(r => r.dia === c.dia));
+            if (own) cost -= c.dia === 'vse' ? 25 : 45; else if (diaCrewFor(t)) cost += c.dia ? 35 : 30;
+          } else if (c.dia) cost += opts.gaps ? 4 : 12;
           if (t.sbReturn){ if (c.team === 'NN') cost -= 20; else if (hasNN) cost += 15; }
           if (c.team === 'NN' && nnLimit > 0 && farKm > nnLimit) cost += 200;   // NN ekipa ostane v regiji: dolge vožnje (Ljubljana ...) samo kot skrajna možnost
           if (opts.fit){   // primerno vozilo: ne zasedaj večjega vozila, kot je treba, in ne vozila z nosili, če jih ta dan potrebuje leže pacient

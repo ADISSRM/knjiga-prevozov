@@ -9,6 +9,14 @@ Interna PWA za iPhone in Android: dispečer (knjiga, pacienti in nalogi, razpore
 
 **Pred prvim pravim pacientom** potrebuješ odobritev vodstva in pooblaščenca za varstvo podatkov (glej NAVODILA.md, razdelek 0.2). Do takrat uporabljaj samo izmišljene podatke.
 
+## Spremembe v2_12_1 (november 2026): vidne izmene, dializna posadka najprej, točke klinik in postaje na zemljevidu, poti po cestah
+- **Izmene so vidne in jih je več:** pri vsakem zaposlenem na dnevu so gumbi **brez · Sa · SaD4 · D1 · D2 · D3** (in lastne), izbira izmene je tudi v obrazcu za dodajanje; zaposleni ima **Običajno izmeno**; **»Dodaj izmeno«** doda lastno (npr. D4). **Sa je zdaj dializa v obeh terminih** (domneva; popravi v tabeli). Gumbi so vidni, ne več skriti v podrobnostih.
+- **Dializna posadka najprej vozi dializo:** posadka z dializno izmeno najprej opravi dializo svojega termina, po vrnitvi na postajo (in med dializo) pobere druge paciente. Brez vpisanega začetka začne 1,5 h pred terminom. Dializni prevozi imajo prednost, ne-dializni na taki posadki majhno ceno (ne prepoved).
+- **Klinike:** nova kartica **»Reševalna postaja (ZD Brežice)«** na vrhu: točka se išče po naslovu (Černelčeva 8) in jo lahko **izbereš na zemljevidu**; enako za vsako ustanovo in kliniko (gumb **Točka → Izberi na zemljevidu**, ali vpiši širino/dolžino, ali popravi naslov). **Ročna točka se nikoli ne prepiše.** Koordinat nisem preveril (brez omrežja).
+- **Zemljevid dneva:** polna cestna geometrija (prej poenostavljena), vrnitev vsake posadke na postajo, ob izpadu črtkane črte z razlago in **»Poskusi znova«** (+ samodejno ponavljanje). Vzrok ravnih črt na tvoji napravi je moja domneva.
+- **Po posodobitvi:** `firestore.rules` se glede na v2_12 **ni spremenilo** (če si ga že prilepil, ni treba znova), `config.js` ne prepiši.
+- Preizkusi: 101 + 231 v brskalniku + 7 + 25.
+
 ## Spremembe v2_12 (november 2026): vsak prevoz razporejen, izmene, predaja pacientov, obvestilo pacientom, točne točke klinik, nov skener naloga
 - **Vsak prevoz je razporejen.** Planer ne pusti prevoza »nerazporejenega«: če ne gre po običajnih pravilih, ga da posadki, kjer je škoda najmanjša (nadure, zamuda, konec izmene), in to izpiše z oznako. Izjemi sta samo prevoz **leže brez nosil ali brez dveh oseb** (dobiš **predlog osebja**, »Dodaj …«, namesto lažne razporeditve) in dan, ko **ni nobene posadke**.
 - **Avto 17 = primarno NN ekipa:** v **Nastavitve → Vozila → Namen** izberi »Primarno NN ekipa (kar največ uporabe)«: vozilo najprej dobi NN ekipa in ga uporablja kar največ, druge ekipe šele po potrebi. **Vozil nisem spreminjal** (urejaš jih sam); planer jih bere sproti.

@@ -18,6 +18,8 @@ const DB = [
   hit(/zaloška cesta 7/i, 46.0540, 14.5239, { category:'highway', type:'residential', place_rank:26, address:{ road:'Zaloška cesta', city:'Ljubljana', country_code:'si' } }),     // samo ulica: sprejeto z opozorilom
   hit(/splošna bolnišnica celje/i, 46.2400, 15.2650, { category:'place', type:'city', place_rank:16, address:{ city:'Celje', country_code:'si' } }),   // samo središče kraja: zavrženo
   hit(/splošna bolnišnica trbovlje/i, 45.5, 13.5, { category:'amenity', type:'hospital', place_rank:30, address:{ city:'Drugje', country_code:'si' } }),    // predaleč od znane točke: zavrženo
+  hit(/černelčeva cesta 8/i, 45.9070, 15.5990, { address:{ house_number:'8', road:'Černelčeva cesta', town:'Brežice', country_code:'si' } }),   // izmišljena točka za preizkus
+  hit(/černelčeva cesta 15/i, 45.9078, 15.6004, { address:{ house_number:'15', road:'Černelčeva cesta', town:'Brežice', country_code:'si' } }),
   hit(/zdravstveni dom brežice/i, 45.9057, 15.5894, { category:'amenity', type:'clinic', place_rank:30, address:{ road:'Cesta prvih borcev', town:'Brežice', country_code:'si' } })
 ];
 function createNominatimMock(opts = {}){

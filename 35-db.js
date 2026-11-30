@@ -168,6 +168,10 @@ function normalizeState(){
   if (S.settings.readyMargin == null) S.settings.readyMargin = 10; if (S.settings.balance == null) S.settings.balance = 1; if (S.settings.breakMin == null) S.settings.breakMin = 30;
   if (!Array.isArray(S.shifts) || !S.shifts.length) S.shifts = SHIFT_SEED.map(x => ({ ...x }));
   SHIFT_SEED.forEach(x => { if (!S.shifts.some(y => y.id === x.id)) S.shifts.push({ ...x }); });
+  if (!(S.settings.shiftsV >= 2)){   // v2_12_1: izmena »Sa« tudi dializna (prva dializa, potem drugi prevozi); samo če je še neuporabljena, ročni popravek ostane
+    const sa = S.shifts.find(x => x.id === 'Sa'); if (sa && !sa.dia && !sa.from && !sa.to) sa.dia = 'vse';
+    S.settings.shiftsV = 2;
+  }
   if (!S.settings.v3){ if (S.settings.window === 60) S.settings.window = 90; S.settings.v3 = 1; }   // dispečer v praksi združuje ure v ~90 min oknu
   S.settings.google = Object.assign({ on:true, auto:true, traffic:false }, S.settings.google || {});
   S.settings.geocode = Object.assign({ on:true, auto:true }, S.settings.geocode || {});

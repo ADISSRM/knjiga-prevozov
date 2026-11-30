@@ -1,15 +1,20 @@
 /* v2_12: zaslon za predajo pacientov, obremenitev posadk, izmene, ročni popravek z oceno in obveščanje pacientov o uri pripravljenosti. */
 
 /* ---------- Nastavitve: izmene (Sa, SaD4, D1, D2, D3) ---------- */
-const SHIFT_DIA = { '':'brez dialize', dop:'dializa dopoldne', pop:'dializa popoldne' };
+const SHIFT_DIA = { '':'brez dialize', dop:'dializa dopoldne', pop:'dializa popoldne', vse:'dializa dopoldne in popoldne' };
+const SHIFT_DIA_SHORT = { dop:'dializa dop.', pop:'dializa pop.', vse:'dializa' };
+const shiftLabel = x => x.id + (x.from || x.to ? ' (' + (x.from || '') + '–' + (x.to || '') + ')' : '') + (x.dia ? ' · ' + SHIFT_DIA_SHORT[x.dia] : '');
 function shiftsCard(){
+  const seed = new Set(SHIFT_SEED.map(x => x.id));
   const rows = (S.shifts || []).map((x, i) => `<tr><td><b>${esc(x.id)}</b></td>
     <td><input type="time" data-path="shifts.${i}.from" value="${esc(x.from || '')}" aria-label="Začetek izmene ${esc(x.id)}"></td>
     <td><input type="time" data-path="shifts.${i}.to" value="${esc(x.to || '')}" aria-label="Konec izmene ${esc(x.id)}"></td>
-    <td><select data-path="shifts.${i}.dia" aria-label="Dializa pri izmeni ${esc(x.id)}">${Object.entries(SHIFT_DIA).map(([k, l]) => `<option value="${k}" ${(x.dia || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td></tr>`).join('');
+    <td><select data-path="shifts.${i}.dia" aria-label="Dializa pri izmeni ${esc(x.id)}">${Object.entries(SHIFT_DIA).map(([k, l]) => `<option value="${k}" ${(x.dia || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+    <td>${seed.has(x.id) ? '' : `<button type="button" class="icon-btn" data-act="delShift" data-i="${i}" aria-label="Izbriši izmeno ${esc(x.id)}">${IC.x}</button>`}</td></tr>`).join('');
   return `<div class="card card-pad stack"><div class="card-head" style="margin:0"><h3>Izmene</h3></div>
-    <p class="hint" style="margin:0">Izmeno izbereš pri zaposlenem v Dispečerju (»Zaposleni na delu« → podrobnosti). Ure so prazne, dokler jih ne vpišeš: prazno pomeni, da izmena ni omejena. Ročno vpisan začetek ali konec pri zaposlenem ima prednost pred izmeno. Izmena z dializo določi dializni termin posadke (dopoldne ali popoldne).</p>
-    <div class="tablewrap"><table class="edtable"><thead><tr><th>Izmena</th><th>Začetek</th><th>Konec</th><th>Dializa</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+    <p class="hint" style="margin:0">Izmeno izbereš pri zaposlenem na dnevu (Dispečer → »Zaposleni na delu« → <b>Izmena</b>) ali jo nastaviš kot običajno izmeno zaposlenega (spodaj). <b>Posadka z dializno izmeno najprej opravi dializo svojega termina</b> (prevoz tja ob začetku, nazaj ob koncu), nato po vrnitvi na postajo in med dializo vozi tudi druge paciente. Ure so prazne, dokler jih ne vpišeš: prazno pomeni, da izmena ni omejena. Dializna izmena brez vpisanega začetka začne <b>1,5 h pred začetkom termina dialize</b> (samo če ta dan dializa v knjigi obstaja), da dializa ni v zamudi. Ročno vpisan začetek ali konec pri zaposlenem ima prednost pred izmeno. »Dializa dopoldne in popoldne« velja za izmeno, ki vozi dializo v obeh terminih (po potrebi).</p>
+    <div class="tablewrap"><table class="edtable"><thead><tr><th>Izmena</th><th>Začetek</th><th>Konec</th><th>Dializa</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <form class="row" data-form="addShift" style="flex-wrap:nowrap"><input type="text" name="id" placeholder="Nova izmena (npr. D4)" aria-label="Oznaka nove izmene" maxlength="12" autocomplete="off" required><button class="btn primary" type="submit">Dodaj izmeno</button></form></div>`;
 }
 /* ---------- Nastavitve → Izračun: predaja, obremenitev, odmor, obvestilo ---------- */
 function balanceCard(){
@@ -110,11 +115,11 @@ function pgeoCard(){
   const inf = PGEO.info(), items = PGEO.items(), found = items.filter(i => pgOf(i.key)).length, ready = GEOC.enabled();
   const rows = items.map(it => {
     const g = pgOf(it.key), osm = g ? `https://www.openstreetmap.org/?mlat=${g[0]}&mlon=${g[1]}#map=18/${g[0]}/${g[1]}` : '';
-    const st = g ? `<span class="chip ${g[2] === 'hisna' ? 'ok' : 'warn'}" title="${esc(g[4] || '')}">${g[2] === 'hisna' ? 'najdeno · natančno' : 'najdeno · samo ulica'}</span>` : PGEO.tried.has(it.key) ? '<span class="chip warn">ni najdeno · približna točka</span>' : '<span class="chip">čaka na iskanje</span>';
-    return `<tr><td>${esc(it.key)}</td><td class="dim">${esc(it.q)}</td><td>${st}</td><td>${g ? `<a href="${osm}" target="_blank" rel="noopener">Odpri na zemljevidu</a> <button type="button" class="btn sm ghost" data-act="pgeoClear" data-k="${esc(it.key)}" title="Pozabi najdeno točko">Pozabi</button>` : ''}</td></tr>`;
+    const st = g ? (g[2] === 'rocno' ? '<span class="chip ok">ročno nastavljeno</span>' : `<span class="chip ${g[2] === 'hisna' ? 'ok' : 'warn'}" title="${esc(g[4] || '')}">${g[2] === 'hisna' ? 'najdeno · natančno' : 'najdeno · samo ulica'}</span>`) : PGEO.tried.has(it.key) ? '<span class="chip warn">ni najdeno · približna točka</span>' : '<span class="chip">čaka na iskanje</span>';
+    return `<tr><td>${esc(it.key)}</td><td class="dim">${esc(it.q)}</td><td>${st}</td><td><button type="button" class="btn sm" data-act="placePick" data-k="${esc(it.key)}">Na zemljevidu</button> ${g ? `<a href="${osm}" target="_blank" rel="noopener">OSM</a> <button type="button" class="btn sm ghost" data-act="pgeoClear" data-k="${esc(it.key)}" title="${g[2] === 'rocno' ? 'Odstrani ročno točko' : 'Pozabi najdeno točko'}">${g[2] === 'rocno' ? 'Ponastavi' : 'Pozabi'}</button>` : ''}</td></tr>`;
   }).join('');
   return `<div class="card card-pad stack"><div class="card-head" style="margin:0"><h3>Točne točke ustanov in klinik</h3><span class="chip ${found === items.length ? 'ok' : ''}">${found} od ${items.length} najdenih</span></div>
-    <p class="hint" style="margin:0">Aplikacija sama poišče pravo točko za vsako ustanovo in kliniko (po imenu oziroma naslovu v OpenStreetMap), jo shrani in jo uporabi na zemljevidu, pri razdaljah in pri razporedu. Pošlje se samo ime ali naslov ustanove, nič o pacientih. Točko lahko preveriš na zemljevidu; če ni prava, jo ročno popravi spodaj (»Točka«), kar ima prednost.</p>
+    <p class="hint" style="margin:0">Aplikacija sama poišče pravo točko za vsako ustanovo in kliniko (po imenu oziroma naslovu v OpenStreetMap), jo shrani in jo uporabi na zemljevidu, pri razdaljah in pri razporedu. Pošlje se samo ime ali naslov ustanove, nič o pacientih. Vsako točko lahko preveriš (OSM) ali jo izbereš sam na zemljevidu (»Na zemljevidu«): ročna točka ima prednost in se nikoli ne prepiše.</p>
     <div class="row"><button type="button" class="btn sm primary" data-act="pgeoRun" ${inf.running || !ready ? 'disabled' : ''}>${inf.running ? 'Iščem … ' + inf.done + '/' + inf.total : 'Poišči manjkajoče točke'}</button><button type="button" class="btn sm" data-act="pgeoRun" data-force="1" ${inf.running || !ready ? 'disabled' : ''}>Poišči vse znova</button>${ready ? '' : '<span class="hint">Iskanje naslovov je izklopljeno (Nastavitve → Izračun).</span>'}${inf.err ? `<span class="hint">${esc(inf.err)}</span>` : ''}</div>
     <details class="sect"><summary><h3>Seznam točk</h3></summary><div class="tablewrap"><table class="edtable"><thead><tr><th>Ustanova</th><th>Iskano</th><th>Stanje</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></details></div>`;
 }
