@@ -1047,6 +1047,33 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
   ok('klinike: z izbiro na zemljevidu se pri kliniki/ustanovi shrani ročna točka, ki jo geo() takoj uporabi', cpl && cpl.src === 'rocno' && await page.evaluate(([k, la]) => Math.abs(geo(k).lat - la) < 1e-9, [pkey, cpl && cpl.lat]), JSON.stringify({ pkey, cpl }));
   await page.screenshot({ path: OUT + '/v2121-klinike.png', fullPage: true });
 
+  /* v2_12_2: naslovi.json tudi na Klinikah */
+  await page.click('[data-act="setTab"][data-k="ustanove"]').catch(() => {}); await page.waitForSelector('#pl-addrfile', { state:'attached' });
+  const af0 = await page.evaluate(() => ({ inp:!!document.querySelector('#pl-addrfile input#addrJsonFile'), acc:document.querySelector('#addrJsonFile').accept, exp:!!document.querySelector('#pl-addrfile [data-act=exportAddr]'), pos:[...document.querySelectorAll('.stack > .card')].findIndex(e => e.id === 'pl-addrfile') }));
+  ok('klinike: kartica »Naslovi iz datoteke (naslovi.json)« je na vrhu in ima izbiro datoteke .json ter prenos', af0.inp && /\.json/.test(af0.acc) && af0.exp && af0.pos >= 0 && af0.pos <= 2, JSON.stringify(af0));
+  const nA = nseen.length;
+  const fileJ = [['Černelčeva cesta 8, 8250 Brežice', 45.90655, 15.59876], ['Černelčeva cesta 15, Brežice', 45.90771, 15.60031], ['Testna ulica 9, Brežice', 45.9, 15.61]];
+  await page.setInputFiles('#addrJsonFile', { name:'naslovi.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(fileJ)) });
+  await page.waitForFunction(() => UI.addrMsg && /Prebranih 3/.test(UI.addrMsg.t), null, { timeout: 10000 });
+  const af1 = await page.evaluate(() => ({ msg:UI.addrMsg.t, shown:document.querySelector('#pl-addrfile [role=status]').textContent, g:pgOf(BASE_POI.n), lat:BASE_POI.lat, lon:BASE_POI.lon, chip:document.querySelector('#pl-station .chip').textContent, sb:pgOf('SB Brežice'), n:ADDR.list.length, kept:JSON.parse(localStorage.getItem('kp.addr') || '[]').length }));
+  ok('naslovi.json: uvoz pokaže povzetek (3 naslovi, 2 ustanovi dobita točko) in ga zapiše v pomnilnik naprave', af1.n >= 3 && af1.kept === 3 && /dobilo 2 od/.test(af1.msg) && /Prebranih 3/.test(af1.shown), JSON.stringify(af1));
+  ok('naslovi.json: točka postaje je takoj iz datoteke (izhodišče voženj, oznaka na kartici postaje), SB Brežice pa po naslovu', Math.abs(af1.lat - 45.90655) < 1e-9 && Math.abs(af1.lon - 15.59876) < 1e-9 && /naslovi\.json/.test(af1.chip) && af1.g[2] === 'hisna' && af1.sb && Math.abs(af1.sb[0] - 45.90771) < 1e-9, JSON.stringify(af1));
+  ok('naslovi.json: pri uvozu ni nobenega zahtevka na iskalnik naslovov (točke so iz datoteke)', nseen.length === nA, String(nseen.length - nA));
+  await page.click('#pl-station [data-act=placePick]'); await page.waitForSelector('#modal:not([hidden]) [data-role=ppst]');
+  const af2 = await page.$eval('[data-role=ppst]', e => e.textContent);
+  ok('izbira točke: okno za točko iz datoteke pove, da je iz naslovi.json, in jo je mogoče ponastaviti', /naslovi\.json/.test(af2) && await page.$eval('[data-act=placeReset]', e => !e.disabled), af2.slice(0, 120));
+  await page.click('#modal .pickbar [data-act=closeModal]'); await page.waitForTimeout(100);
+  await page.screenshot({ path: OUT + '/v2122-naslovi-json.png' });
+  await page.setInputFiles('#addrJsonFile', { name:'naslovi.json', mimeType:'application/json', buffer:Buffer.from('{ to ni json') });
+  await page.waitForFunction(() => UI.addrMsg && UI.addrMsg.err, null, { timeout: 10000 });
+  ok('naslovi.json: neveljavna datoteka da razumljivo napako, obstoječi naslovi ostanejo', await page.evaluate(() => !!document.querySelector('#pl-addrfile .chip.bad') && JSON.parse(localStorage.getItem('kp.addr') || '[]').length === 3));
+  await page.click('[data-act="setTab"][data-k="naslovi"]'); await page.waitForSelector('#csvFile', { state:'attached' });
+  ok('Naslovi in naselja: izbira datoteke sprejme tudi .json', /\.json/.test(await page.$eval('#csvFile', e => e.accept)));
+  await page.setInputFiles('#csvFile', { name:'naslovi.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify([['Še en naslov 1, Brežice', 45.91, 15.62]])) });
+  await page.waitForFunction(() => ADDR.list.length >= 4, null, { timeout: 10000 });
+  ok('Naslovi in naselja: naslovi.json se tudi tam doda k že uvoženim (ne nadomesti)', await page.evaluate(() => JSON.parse(localStorage.getItem('kp.addr')).length === 4));
+  await page.evaluate(() => { store.del('kp.addr'); loadAddr(); Object.keys(S.placeGeo || {}).filter(k => isFileGeo(S.placeGeo[k])).forEach(k => PGEO.clear(k)); UI.addrMsg = null; });
+
   // objava razporeda: lokalni način nima Firebase, zato samo preveri, da gumb ne sproži napake
   ok('brez zunanjih klicev razen OSRM', external.length === 0, external.slice(0, 3).join(', '));
   ok('brez CSP kršitev', csp.length === 0, csp.slice(0, 2).join(' | '));

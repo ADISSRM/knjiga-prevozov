@@ -1392,6 +1392,73 @@ test('skeniranje knjige (kartice): tabela (naš tisk) se še vedno bere kot tabe
   assert.ok(r.rows.every(x => x.f.phone === ''), 'tabela nima telefona');
 });
 
+/* ------------------------------------------------------------------ v2_12_2: naslovi.json na Klinikah */
+test('naslovi.json: razčlenjevalnik sprejme [naslov, lat, lon], objekte, GeoJSON in varnostno kopijo; popravi obrnjen vrstni red; zavrne neveljavno', () => {
+  const t = boot(), pj = x => t.js(`parseAddrJson(${JSON.stringify(typeof x === 'string' ? x : JSON.stringify(x))})`);
+  let r = pj([['Testna cesta 1, Brežice', 45.9, 15.6], ['Testna cesta 1, Brežice', 45.9, 15.6], ['Druga ulica 2, Novo mesto', '45.8', '15.17']]);
+  assert.deepStrictEqual(r.rows, [['Testna cesta 1, Brežice', 45.9, 15.6], ['Druga ulica 2, Novo mesto', 45.8, 15.17]], 'podvojen naslov se združi, številke kot niz so sprejete');
+  r = pj([['Obrnjena 3, Celje', 15.27, 46.23]]); assert.deepStrictEqual(r.rows, [['Obrnjena 3, Celje', 46.23, 15.27]], 'lon, lat se obrne');
+  r = pj([{ naslov:'Objekt 4, Krško', lat:45.96, lon:15.49 }, { ulica:'Ulična', hs:'5', naselje:'Brežice', latitude:'45.90', lng:'15.60' }]);
+  assert.deepStrictEqual(r.rows.map(x => x[0]), ['Objekt 4, Krško', 'Ulična 5, Brežice']);
+  r = pj({ type:'FeatureCollection', features:[{ type:'Feature', properties:{ name:'Klinika Geo' }, geometry:{ type:'Point', coordinates:[14.5, 46.05] } }] });
+  assert.deepStrictEqual(r.rows, [['Klinika Geo', 46.05, 14.5]], 'GeoJSON točka je [lon, lat]');
+  r = pj({ app:'knjiga-prevozov', addr:[['Kopija 6, Brežice', 45.91, 15.61]] }); assert.strictEqual(r.rows.length, 1, 'varnostna kopija aplikacije (polje addr)');
+  r = pj([['Daleč 1, Pariz', 48.85, 2.35], ['Brez koordinat', 'x', 'y'], [7, 45.9, 15.6]]); assert.strictEqual(r.rows.length, 0); assert.strictEqual(r.skipped, 3); assert.ok(r.err);
+  assert.ok(pj('{ ni json').err, 'neveljaven JSON'); assert.ok(pj({ a:1 }).err, 'brez seznama'); assert.strictEqual(pj('﻿[["BOM 1, Brežice", 45.9, 15.6]]').rows.length, 1, 'BOM na začetku');
+});
+test('naslovi.json: ustanove, klinike in postaja dobijo točko iz datoteke; ročna točka in najdena točka se ne prepišeta po nesreči', async () => {
+  const t = boot();
+  t.ev(`S.places.push({ id:'p9', n:'Testna ordinacija', al:[], addr:'Dobova 1, Dobova', lat:'', lon:'', stay:0, extra:0, parent:'' }, { id:'p10', n:'Testna klinika', al:[], addr:'Šmihelska cesta 1', lat:'', lon:'', stay:20, extra:3, parent:'SB Novo mesto' }, { id:'p11', n:'Klinika po imenu', al:[], addr:'', lat:'', lon:'', stay:20, extra:3, parent:'SB Novo mesto' });`);
+  const file = [['Černelčeva cesta 8, 8250 Brežice', 45.90711, 15.59922], ['Černelčeva cesta 15, Brežice', 45.90801, 15.60011], ['Dobova 1, Dobova', 45.89, 15.7], ['Šmihelska cesta 1, Novo mesto', 45.8, 15.17], ['SB Novo mesto – Klinika po imenu', 45.801, 15.171], ['Glavna 3, Krško', 45.96, 15.49], ['Glavna 3, Celje', 46.23, 15.27]];
+  t.ev(`store.set('kp.addr', ${JSON.stringify(JSON.stringify(file))}); loadAddr();`);
+  /* ročna točka za SB Brežice in najdena (OSM) točka za Dobovo */
+  t.ev(`S.placeGeo['SB Brežice'] = [45.1, 15.1, 'rocno', 'x', 'ročno']; S.placeGeo['Testna ordinacija'] = [45.5, 15.5, 'hisna', 'x', 'osm']`);
+  let r = t.js(`addrToPlaces({})`);
+  assert.strictEqual(t.js(`pgOf('Testna ordinacija')[4]`), 'osm', 'brez over najdena točka ostane');
+  assert.deepStrictEqual(t.js(`pgOf('SB Brežice')`).slice(0, 3), [45.1, 15.1, 'rocno'], 'ročna točka ostane');
+  assert.deepStrictEqual(t.js(`pgOf('ZD Brežice')`).slice(0, 3), [45.90711, 15.59922, 'hisna'], 'postaja: naslov s poštno številko se ujema z zapisom brez nje');
+  assert.ok(/^naslovi\.json: /.test(t.js(`pgOf('ZD Brežice')[4]`)));
+  assert.strictEqual(t.js(`BASE_POI.lat`), 45.90711, 'točka postaje je takoj izhodišče'); assert.strictEqual(t.js(`BASE_POINT.lon`), 15.59922);
+  assert.deepStrictEqual(t.js(`pgOf('SB Novo mesto – Testna klinika')`).slice(0, 3), [45.8, 15.17, 'hisna'], 'klinika po naslovu');
+  assert.deepStrictEqual(t.js(`pgOf('SB Novo mesto – Klinika po imenu')`).slice(0, 3), [45.801, 15.171, 'hisna'], 'klinika po imenu (bolnišnica – klinika)');
+  r = t.js(`addrToPlaces({ over:true })`);
+  assert.deepStrictEqual(t.js(`pgOf('Testna ordinacija')`).slice(0, 3), [45.89, 15.7, 'hisna'], 'over prepiše najdeno točko');
+  assert.deepStrictEqual(t.js(`pgOf('SB Brežice')`).slice(0, 3), [45.1, 15.1, 'rocno'], 'ročna točka ostane tudi z over');
+  /* dvoumnost: ulica in številka v dveh krajih */
+  const f = (q, city) => t.js(`(() => { const i = addrIndex(); const a = addrFind(i, ${JSON.stringify(q)}); return a && a.t; })()`);
+  assert.strictEqual(f('Glavna 3, Celje'), 'Glavna 3, Celje'); assert.strictEqual(f('Glavna 3, Krško'), 'Glavna 3, Krško');
+  assert.strictEqual(f('Glavna 3, Sevnica'), null, 'drug kraj: brez ugibanja'); assert.strictEqual(f('Glavna 3'), null, 'brez kraja in dva zadetka: brez ugibanja');
+  assert.strictEqual(f('Šmihelska cesta 1'), 'Šmihelska cesta 1, Novo mesto', 'brez kraja, en sam zadetek');
+  assert.strictEqual(f('Neznana 99, Brežice'), null);
+  /* pozabi točko iz datoteke je dovoljeno */
+  t.ev(`PGEO.clear('ZD Brežice')`); assert.strictEqual(t.js(`pgOf('ZD Brežice')`), null);
+});
+test('naslovi.json: »Poišči vse znova« ne prepiše točke iz datoteke z iskanjem; brez omrežja in z izklopljenim iskanjem se točke iz datoteke vseeno uporabijo', async () => {
+  const t = boot();
+  t.ev(`store.set('kp.addr', JSON.stringify([['Černelčeva cesta 8, Brežice', 45.90711, 15.59922]])); loadAddr();`);
+  const i = JSON.parse(await t.ev(`PGEO.run({ force:true }).then(i => JSON.stringify({ total:i.total }))`));
+  assert.deepStrictEqual(t.js(`pgOf('ZD Brežice')`).slice(0, 3), [45.90711, 15.59922, 'hisna']);
+  assert.ok(!t.nm.log.some(l => /Černelčeva%20cesta%208|Černelčeva\+cesta\+8|%C4%8Cernel%C4%8Deva\+cesta\+8|%C4%8Cernel%C4%8Deva%20cesta%208/i.test(l.url)), 'za točko iz datoteke ni zahtevka na strežnik: ' + t.nm.log.map(l => l.url).join('\n'));
+  t.ev(`S.settings.geocode = { on:false, auto:false }; PGEO.clear('ZD Brežice');`);
+  await t.ev(`PGEO.run({ only:'ZD Brežice', force:true })`);
+  assert.deepStrictEqual(t.js(`pgOf('ZD Brežice')`).slice(0, 3), [45.90711, 15.59922, 'hisna'], 'iskanje izklopljeno: datoteka vseeno deluje');
+  assert.ok(i.total >= 1);
+});
+test('naslovi.json: uvoz datoteke doda k obstoječim naslovom (CSV jih nadomesti), izpiše povzetek in postavi točke', async () => {
+  const t = boot();
+  const mk = txt => ({ size:txt.length, text: async () => txt });
+  t.ev(`store.set('kp.addr', JSON.stringify([['Stara 1, Brežice', 45.9, 15.6]])); loadAddr(); globalThis.UI = {}; toast = () => {}; rerender = () => {}; audit = () => {};`);
+  t.ctx.__f = mk(JSON.stringify([['Černelčeva cesta 15, Brežice', 45.90801, 15.60011], ['Stara 1, Brežice', 45.91, 15.61]]));
+  await t.ev(`importAddrFile(__f)`);
+  const rows = t.js(`JSON.parse(store.get('kp.addr'))`); assert.strictEqual(rows.length, 2, 'dodano, ne nadomeščeno'); assert.deepStrictEqual(rows.find(x => x[0] === 'Stara 1, Brežice').slice(1), [45.91, 15.61], 'isti naslov: velja novejši');
+  assert.strictEqual(t.js(`ADDR.list.length`), 2);
+  assert.deepStrictEqual(t.js(`pgOf('SB Brežice')`).slice(0, 3), [45.90801, 15.60011, 'hisna']);
+  const m = t.js(`UI.addrMsg`); assert.ok(!m.err && /Prebranih 2 naslovov \(1 novih, 1 popravljenih\)/.test(m.t) && /dobilo 1 od/.test(m.t), m.t);
+  t.ctx.__f = mk('{ ni json'); await t.ev(`importAddrFile(__f)`); assert.ok(t.js(`UI.addrMsg.err`), 'napaka se pokaže, naslovi ostanejo');
+  assert.strictEqual(t.js(`JSON.parse(store.get('kp.addr')).length`), 2);
+  t.ctx.__f = mk('[]'); await t.ev(`importAddrFile(__f)`); assert.ok(t.js(`UI.addrMsg.err`));
+});
+
 /* ------------------------------------------------------------------ zagon */
 (async () => {
   let pass = 0, fail = 0;

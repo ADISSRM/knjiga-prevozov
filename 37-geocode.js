@@ -246,8 +246,10 @@ const PGEO = (() => {
   /* Poišče manjkajoče točke (ali vse, če force). Ob omejitvi strežnika ali izpadu povezave se ustavi; naslednjič nadaljuje. */
   async function run(o = {}){
     if (st.running) return info();
-    if (!GEOC.enabled() || (typeof ME !== 'undefined' && ME && !isStaffRole())) return info();
-    const todo = o.only ? items().filter(i => i.key === o.only) : o.force ? items().filter(i => { const g = pgOf(i.key); return !(g && g[2] === 'rocno'); }) : missing();   // ročno izbrane točke se nikoli ne prepišejo
+    if (typeof ME !== 'undefined' && ME && !isStaffRole()) return info();
+    try { if (typeof addrToPlaces === 'function') addrToPlaces({ over:!!(o.force || o.only), only:o.only }); } catch(e){}   // najprej uvoženi naslovi (naslovi.json, CSV): brez omrežja
+    if (!GEOC.enabled()) return info();
+    const todo = (o.only ? items().filter(i => i.key === o.only) : o.force ? items().filter(i => { const g = pgOf(i.key); return !(g && g[2] === 'rocno'); }) : missing()).filter(i => !isFileGeo(pgOf(i.key)));   // ročno izbrane točke in točke iz datoteke se nikoli ne prepišejo z iskanjem
     if (o.force || o.only) todo.forEach(i => tried.delete(i.key));
     st.running = true; st.done = 0; st.total = todo.length; st.found = 0; st.miss = 0; st.err = '';
     let unsaved = 0;

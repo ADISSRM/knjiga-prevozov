@@ -9,6 +9,12 @@ Interna PWA za iPhone in Android: dispečer (knjiga, pacienti in nalogi, razpore
 
 **Pred prvim pravim pacientom** potrebuješ odobritev vodstva in pooblaščenca za varstvo podatkov (glej NAVODILA.md, razdelek 0.2). Do takrat uporabljaj samo izmišljene podatke.
 
+## Spremembe v2_12_2 (december 2026): naslovi.json tudi na Klinikah
+- **Nastavitve → Klinike → »Naslovi iz datoteke (naslovi.json)«:** izberi datoteko `naslovi.json` (seznam `[naslov, lat, lon]`, ista oblika kot »Prenesi naslovi.json«; sprejmem tudi objekte, GeoJSON točke in varnostno kopijo aplikacije). Naslovi se **dodajo** že uvoženim; nalaganje je mogoče tudi pod »Naslovi in naselja« (tam CSV še vedno nadomesti, JSON se doda).
+- **Ustanove, klinike in postaja dobijo točko iz datoteke**, če se njihov naslov ali ime ujema (natančno, brez ugibanja ob dvoumnih naslovih); brez iskanja po spletu. **Ročna točka ima prednost**, točka iz datoteke ima prednost pred najdeno v OpenStreetMap in je »Poišči vse znova« ne prepiše.
+- **Po posodobitvi:** `firestore.rules` je enak kot v v2_12 (ni treba znova), `config.js` ne prepiši.
+- Preizkusi: 105 + 239 v brskalniku + 7 + 25. **Tvoje prave datoteke nisem videl**: če jo zavrne, mi pošlji sporočilo in nekaj vrstic.
+
 ## Spremembe v2_12_1 (november 2026): vidne izmene, dializna posadka najprej, točke klinik in postaje na zemljevidu, poti po cestah
 - **Izmene so vidne in jih je več:** pri vsakem zaposlenem na dnevu so gumbi **brez · Sa · SaD4 · D1 · D2 · D3** (in lastne), izbira izmene je tudi v obrazcu za dodajanje; zaposleni ima **Običajno izmeno**; **»Dodaj izmeno«** doda lastno (npr. D4). **Sa je zdaj dializa v obeh terminih** (domneva; popravi v tabeli). Gumbi so vidni, ne več skriti v podrobnostih.
 - **Dializna posadka najprej vozi dializo:** posadka z dializno izmeno najprej opravi dializo svojega termina, po vrnitvi na postajo (in med dializo) pobere druge paciente. Brez vpisanega začetka začne 1,5 h pred terminom. Dializni prevozi imajo prednost, ne-dializni na taki posadki majhno ceno (ne prepoved).

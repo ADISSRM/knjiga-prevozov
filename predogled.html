@@ -2043,8 +2043,10 @@ const PGEO = (() => {
   /* Poišče manjkajoče točke (ali vse, če force). Ob omejitvi strežnika ali izpadu povezave se ustavi; naslednjič nadaljuje. */
   async function run(o = {}){
     if (st.running) return info();
-    if (!GEOC.enabled() || (typeof ME !== 'undefined' && ME && !isStaffRole())) return info();
-    const todo = o.only ? items().filter(i => i.key === o.only) : o.force ? items().filter(i => { const g = pgOf(i.key); return !(g && g[2] === 'rocno'); }) : missing();   // ročno izbrane točke se nikoli ne prepišejo
+    if (typeof ME !== 'undefined' && ME && !isStaffRole()) return info();
+    try { if (typeof addrToPlaces === 'function') addrToPlaces({ over:!!(o.force || o.only), only:o.only }); } catch(e){}   // najprej uvoženi naslovi (naslovi.json, CSV): brez omrežja
+    if (!GEOC.enabled()) return info();
+    const todo = (o.only ? items().filter(i => i.key === o.only) : o.force ? items().filter(i => { const g = pgOf(i.key); return !(g && g[2] === 'rocno'); }) : missing()).filter(i => !isFileGeo(pgOf(i.key)));   // ročno izbrane točke in točke iz datoteke se nikoli ne prepišejo z iskanjem
     if (o.force || o.only) todo.forEach(i => tried.delete(i.key));
     st.running = true; st.done = 0; st.total = todo.length; st.found = 0; st.miss = 0; st.err = '';
     let unsaved = 0;
@@ -6287,7 +6289,7 @@ function renderSettings(){
   } else if (T === 'dializa'){
     body = diaTab();
   } else if (T === 'ustanove'){
-    body = `<div class="stack">${stationCard()}${placesTab()}${pgeoCard()}</div>`;
+    body = `<div class="stack">${stationCard()}${addrFileCard()}${placesTab()}${pgeoCard()}</div>`;
   } else if (T === 'tisk'){
     body = tiskCard();
   } else if (T === 'planiranje'){
@@ -6302,7 +6304,7 @@ function renderSettings(){
   } else if (T === 'naslovi'){
     body = `<div class="stack"><div class="card card-pad stack"><h3>Naslovi za samodejno dopolnjevanje</h3>
       <p class="muted" style="margin:0">Predlogi zajemajo vseh ${SETTLEMENTS.length} naselij Občine Brežice, ustanove, del ulic v Brežicah in naslove, ki jih že vpisuješ (${S.addrBook.length}). Za predloge do hišne številke uvozi CSV z naslovi (npr. iz odprtih podatkov GURS, register prostorskih enot). Stolpci: ulica, hišna številka, naselje, ter koordinate (lat, lon v WGS84 ali E, N v D96/TM); stolpec občina je neobvezen (uvozijo se samo naslovi Občine Brežice). Da bodo naslovi na vseh napravah, po uvozu klikni »Prenesi naslovi.json« in datoteko naloži na GitHub poleg index.html (glej navodila).</p>
-      <div class="row"><input type="file" id="csvFile" accept=".csv,text/csv,text/plain" style="max-width:320px"><span class="chip mono">uvoženih: ${ADDR.list.length}${SHARED_ADDR.length ? ' (skupnih: ' + SHARED_ADDR.length + ')' : ''}</span><button type="button" class="btn sm" data-act="exportAddr">Prenesi naslovi.json</button><button type="button" class="btn sm danger" data-act="clearAddr">Izbriši uvožene</button><button type="button" class="btn sm" data-act="clearLearned">Pozabi naučene naslove</button></div></div>
+      <div class="row"><input type="file" id="csvFile" accept=".csv,text/csv,text/plain,.json,application/json" style="max-width:320px"><span class="chip mono">uvoženih: ${ADDR.list.length}${SHARED_ADDR.length ? ' (skupnih: ' + SHARED_ADDR.length + ')' : ''}</span><button type="button" class="btn sm" data-act="exportAddr">Prenesi naslovi.json</button><button type="button" class="btn sm danger" data-act="clearAddr">Izbriši uvožene</button><button type="button" class="btn sm" data-act="clearLearned">Pozabi naučene naslove</button></div></div>
       <div class="card card-pad stack"><div class="card-head" style="margin:0"><h3>Koordinate naselij</h3><span class="chip warn">približne vrednosti</span></div>
       <p class="muted" style="margin:0">Izračun razdalj uporablja te točke. Če poznaš boljše koordinate, jih popravi. Spremenjene vrstice so označene.</p>
       <div class="scrollbox"><table class="edtable"><thead><tr><th>Naselje</th><th>Širina (lat)</th><th>Dolžina (lon)</th><th></th></tr></thead><tbody>${SETTLEMENTS.map((s, i) => { const o = S.coordOv[s.n]; return `<tr><td>${esc(s.n)}</td><td class="coord"><input type="number" step="0.001" data-coord="${i}|0" value="${o ? o[0] : s.lat}" aria-label="${esc(s.n)} lat"></td><td class="coord"><input type="number" step="0.001" data-coord="${i}|1" value="${o ? o[1] : s.lon}" aria-label="${esc(s.n)} lon"></td><td>${o ? '<span class="chip accent">spremenjeno</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div></div></div>`;
@@ -6479,7 +6481,7 @@ function pgeoCard(){
   const inf = PGEO.info(), items = PGEO.items(), found = items.filter(i => pgOf(i.key)).length, ready = GEOC.enabled();
   const rows = items.map(it => {
     const g = pgOf(it.key), osm = g ? `https://www.openstreetmap.org/?mlat=${g[0]}&mlon=${g[1]}#map=18/${g[0]}/${g[1]}` : '';
-    const st = g ? (g[2] === 'rocno' ? '<span class="chip ok">ročno nastavljeno</span>' : `<span class="chip ${g[2] === 'hisna' ? 'ok' : 'warn'}" title="${esc(g[4] || '')}">${g[2] === 'hisna' ? 'najdeno · natančno' : 'najdeno · samo ulica'}</span>`) : PGEO.tried.has(it.key) ? '<span class="chip warn">ni najdeno · približna točka</span>' : '<span class="chip">čaka na iskanje</span>';
+    const st = g ? (g[2] === 'rocno' ? '<span class="chip ok">ročno nastavljeno</span>' : isFileGeo(g) ? `<span class="chip ${g[2] === 'hisna' ? 'ok' : 'warn'}" title="${esc(g[4] || '')}">iz naslovi.json${g[2] === 'hisna' ? '' : ' · samo ulica'}</span>` : `<span class="chip ${g[2] === 'hisna' ? 'ok' : 'warn'}" title="${esc(g[4] || '')}">${g[2] === 'hisna' ? 'najdeno · natančno' : 'najdeno · samo ulica'}</span>`) : PGEO.tried.has(it.key) ? '<span class="chip warn">ni najdeno · približna točka</span>' : '<span class="chip">čaka na iskanje</span>';
     return `<tr><td>${esc(it.key)}</td><td class="dim">${esc(it.q)}</td><td>${st}</td><td><button type="button" class="btn sm" data-act="placePick" data-k="${esc(it.key)}">Na zemljevidu</button> ${g ? `<a href="${osm}" target="_blank" rel="noopener">OSM</a> <button type="button" class="btn sm ghost" data-act="pgeoClear" data-k="${esc(it.key)}" title="${g[2] === 'rocno' ? 'Odstrani ročno točko' : 'Pozabi najdeno točko'}">${g[2] === 'rocno' ? 'Ponastavi' : 'Pozabi'}</button>` : ''}</td></tr>`;
   }).join('');
   return `<div class="card card-pad stack"><div class="card-head" style="margin:0"><h3>Točne točke ustanov in klinik</h3><span class="chip ${found === items.length ? 'ok' : ''}">${found} od ${items.length} najdenih</span></div>
@@ -8383,7 +8385,7 @@ if (typeof document !== 'undefined' && document.addEventListener){
 /* v2_12_1: točka reševalne postaje, ustanove ali klinike: izbira na zemljevidu in iskanje po naslovu (Nastavitve → Klinike).
    Ročna točka ima vedno prednost pred točko iz OpenStreetMap in pred vgrajeno približno točko in se nikoli ne prepiše.
    Vgrajena ustanova (npr. SB Novo mesto) in postaja: točka se shrani v S.placeGeo (natančnost »rocno«). Lastna ustanova ali klinika: v njen vpis (lat, lon). */
-const PLACE_SRC = { rocno:'ročno nastavljena', osm:'najdena v OpenStreetMap', priblizno:'vgrajena približna točka (ni preverjena)', nic:'ni točke' };
+const PLACE_SRC = { rocno:'ročno nastavljena', datoteka:'iz datoteke naslovi.json', osm:'najdena v OpenStreetMap', priblizno:'vgrajena približna točka (ni preverjena)', nic:'ni točke' };
 const hasXYv = v => v != null && v !== '' && isFinite(+v);
 function placeTarget(key){
   const poi = POIS.find(p => p.n === key);
@@ -8398,10 +8400,10 @@ function placeTarget(key){
 /* Trenutna točka: { lat, lon, src: rocno | osm | priblizno | nic, prec } */
 function placeCur(t){
   const g = pgOf(t.key);
-  if (t.kind === 'poi'){ const p = POIS.find(x => x.n === t.key); return { lat:p.lat, lon:p.lon, src:g ? (g[2] === 'rocno' ? 'rocno' : 'osm') : 'priblizno', prec:g ? g[2] : '' }; }
+  if (t.kind === 'poi'){ const p = POIS.find(x => x.n === t.key); return { lat:p.lat, lon:p.lon, src:g ? (g[2] === 'rocno' ? 'rocno' : isFileGeo(g) ? 'datoteka' : 'osm') : 'priblizno', prec:g ? g[2] : '' }; }
   const x = S.places[t.i];
   if (hasXYv(x.lat) && hasXYv(x.lon)) return { lat:+x.lat, lon:+x.lon, src:'rocno', prec:'rocno' };
-  if (g) return { lat:g[0], lon:g[1], src:'osm', prec:g[2] };
+  if (g) return { lat:g[0], lon:g[1], src:isFileGeo(g) ? 'datoteka' : 'osm', prec:g[2] };
   if (x.parent){ const par = POIS.find(p => p.n === x.parent) || null, pg = pgOf(x.parent); if (par || pg) return { lat:pg ? pg[0] : par.lat, lon:pg ? pg[1] : par.lon, src:'priblizno', prec:'bolnisnica' }; }
   return null;
 }
@@ -8440,7 +8442,7 @@ function placeRefresh(m){
   if (rs) rs.innerHTML = (m.res || []).map((r, i) => `<button type="button" class="btn sm" data-act="placeUse" data-i="${i}" title="${esc(r.disp || '')}"><span class="chip mono">${i + 1}</span> ${esc((r.disp || '').slice(0, 70))} <span class="dim">· ${esc(GEOC.PREC[r.prec] || '')}</span></button>`).join('');
   const sv = host.querySelector('[data-act="placeSave"]'), rv = host.querySelector('[data-act="placeReset"]');
   if (sv) sv.disabled = !m.pick;
-  if (rv) rv.disabled = !(cur && (cur.src === 'rocno' || cur.src === 'osm'));
+  if (rv) rv.disabled = !(cur && (cur.src === 'rocno' || cur.src === 'osm' || cur.src === 'datoteka'));
   MAP.update(m.mk, placeSpec(m));
 }
 function renderPlacePick(host, m){
@@ -8497,11 +8499,148 @@ function placeReset(){
 /* Kartica postaje (izhodišče vseh voženj): vedno vidna na vrhu zavihka Klinike */
 function stationCard(){
   const g = pgOf(BASE_POI.n), osm = `https://www.openstreetmap.org/?mlat=${BASE_POI.lat}&mlon=${BASE_POI.lon}#map=18/${BASE_POI.lat}/${BASE_POI.lon}`;
-  const chip = g ? (g[2] === 'rocno' ? '<span class="chip ok">točka ročno nastavljena</span>' : `<span class="chip ${g[2] === 'hisna' ? 'ok' : 'warn'}">točka iz OpenStreetMap${g[2] === 'hisna' ? '' : ' (samo ulica)'}</span>`) : '<span class="chip warn">točka ni preverjena</span>';
+  const chip = g ? (g[2] === 'rocno' ? '<span class="chip ok">točka ročno nastavljena</span>' : isFileGeo(g) ? `<span class="chip ${g[2] === 'hisna' ? 'ok' : 'warn'}" title="${esc(g[4] || '')}">točka iz naslovi.json${g[2] === 'hisna' ? '' : ' (samo ulica)'}</span>` : `<span class="chip ${g[2] === 'hisna' ? 'ok' : 'warn'}">točka iz OpenStreetMap${g[2] === 'hisna' ? '' : ' (samo ulica)'}</span>`) : '<span class="chip warn">točka ni preverjena</span>';
   const busy = PGEO.info().running;
   return `<div class="card card-pad stack" id="pl-station"><div class="card-head" style="margin:0"><h3>Reševalna postaja (ZD Brežice): izhodišče voženj</h3>${chip}</div>
     <p class="hint" style="margin:0">Od te točke se začne in na njej konča vsaka vožnja v razporedu, na zemljevidu in pri razdaljah. ${g ? '' : 'Vgrajena točka je približna in lahko stoji na napačnem mestu. '}Točko <b>izberi na zemljevidu</b> ali jo poišči po naslovu (po poslovnem registru je sedež ZD Brežice na Černelčevi cesti 8; Urgentni center z NMP je na Černelčevi cesti 17, SB Brežice na 15): če postaja stoji drugje, se dotakni prave točke.</p>
     <div class="row"><button type="button" class="btn primary" data-act="placePick" data-k="${esc(BASE_POI.n)}">Določi točko na zemljevidu</button><button type="button" class="btn" data-act="pgeoOne" data-k="${esc(BASE_POI.n)}" ${busy || !GEOC.enabled() ? 'disabled' : ''}>Poišči po naslovu</button><a class="btn sm ghost" href="${osm}" target="_blank" rel="noopener">Odpri na zemljevidu</a></div></div>`;
+}
+
+/* ---------- naslovi.json na Klinikah (v2_12_2) ----------
+   Datoteka naslovi.json = seznam [naslov, lat, lon] (to je tudi oblika, ki jo prenese »Prenesi naslovi.json«). Naložena datoteka se DODA že uvoženim
+   naslovom (CSV pod »Naslovi in naselja« jih nadomesti, kot doslej). Naslov ali ime ustanove/klinike, ki se v datoteki ujema, dobi točko iz datoteke
+   (natančnost »hisna«, vir v g[4] z oznako PG_FILE); ročna točka ima vedno prednost in se nikoli ne prepiše. Brez omrežja in brez zunanjega iskanja. */
+const PG_FILE = 'naslovi.json';
+const ADDR_MAX = 40000;
+const isFileGeo = g => !!(g && String(g[4] || '').startsWith(PG_FILE));
+/* [lat, lon] ali null; obrnjen vrstni red (lon, lat) se popravi; sprejeto je območje Slovenije z okolico (npr. Zagreb, Gradec, Trst) */
+function addrCoord(a, b){
+  a = +a; b = +b; if (!isFinite(a) || !isFinite(b)) return null;
+  if (a >= 12 && a <= 18 && b >= 44 && b <= 48){ const t = a; a = b; b = t; }
+  return a >= 44 && a <= 48 && b >= 12 && b <= 18 ? [+a.toFixed(5), +b.toFixed(5)] : null;
+}
+function addrObjText(o){
+  const g = (...ks) => { for (const k of ks){ const v = o[k]; if (typeof v === 'string' && v.trim()) return v.trim(); if (typeof v === 'number' && /^(hs|housenumber|addr:housenumber|hisna)$/.test(k)) return String(v); } return ''; };
+  let t = g('t', 'naslov', 'address', 'addr', 'label', 'title', 'name', 'ime', 'text', 'n');
+  if (!t){ const st = g('ulica', 'street', 'addr:street'), hs = g('hs', 'hisna', 'housenumber', 'addr:housenumber'), na = g('naselje', 'city', 'addr:city', 'kraj'); t = (st ? st + (hs ? ' ' + hs : '') : '') + (st && na ? ', ' : '') + na; }
+  return t.replace(/\s+/g, ' ').trim().slice(0, 160);
+}
+/* naslovi.json: [[naslov, lat, lon], …]; sprejme tudi objekte (naslov/lat/lon ali ulica/hs/naselje), GeoJSON točke in varnostno kopijo aplikacije (polje addr) */
+function parseAddrJson(text){
+  let j; try { j = JSON.parse(String(text).replace(/^﻿/, '')); } catch(e){ return { rows:[], skipped:0, err:'Datoteka ni veljaven JSON. naslovi.json je seznam [naslov, lat, lon].' }; }
+  let arr = j;
+  if (j && !Array.isArray(j) && typeof j === 'object') arr = [j.features, j.addr, j.naslovi, j.addresses, j.rows, j.data].find(Array.isArray);
+  if (!Array.isArray(arr)) return { rows:[], skipped:0, err:'V datoteki ni seznama naslovov (pričakujem [[naslov, lat, lon], …]).' };
+  const rows = [], seen = new Set(); let skipped = 0;
+  for (const x of arr){
+    let t = '', c = null;
+    if (Array.isArray(x)){ t = typeof x[0] === 'string' ? x[0].replace(/\s+/g, ' ').trim().slice(0, 160) : ''; c = addrCoord(x[1], x[2]); }
+    else if (x && typeof x === 'object'){
+      const src = x.properties && typeof x.properties === 'object' ? x.properties : x;
+      t = addrObjText(src);
+      const gc = x.geometry && x.geometry.type === 'Point' && Array.isArray(x.geometry.coordinates) ? x.geometry.coordinates : null;
+      const pick = (...ks) => { for (const k of ks){ for (const o of [x, src]) if (o[k] != null && o[k] !== '') return o[k]; } return null; };
+      c = gc ? addrCoord(gc[0], gc[1]) : addrCoord(pick('lat', 'latitude', 'sirina', 'y'), pick('lon', 'lng', 'long', 'longitude', 'dolzina', 'x'));
+    }
+    if (!t || !c){ skipped++; continue; }
+    const k = norm(t); if (seen.has(k)){ continue; } seen.add(k);
+    rows.push([t, c[0], c[1]]);
+    if (rows.length > ADDR_MAX) return { rows:[], skipped, err:'Preveč naslovov (največ ' + ADDR_MAX + ').' };
+  }
+  return { rows, skipped, err:rows.length ? '' : 'V datoteki ni naslovov z veljavnimi koordinatami (Slovenija z okolico). Za koordinate D96/TM uporabi CSV.' };
+}
+/* Doda naslove k že uvoženim (isti naslov: velja novejši). Vrne { all, nu, up, err } */
+function mergeAddr(rows){
+  let cur = []; try { cur = JSON.parse(store.get('kp.addr') || '[]'); } catch(e){ cur = []; }
+  if (!Array.isArray(cur)) cur = [];
+  const m = new Map(cur.filter(r => Array.isArray(r) && typeof r[0] === 'string').map(r => [norm(r[0]), r]));
+  let nu = 0, up = 0;
+  for (const r of rows){ const k = norm(r[0]), o = m.get(k); if (!o) nu++; else if (o[1] !== r[1] || o[2] !== r[2]) up++; m.set(k, r); }
+  if (m.size > ADDR_MAX) return { all:[], nu, up, err:'Skupaj bi bilo več kot ' + ADDR_MAX + ' naslovov. Najprej izbriši uvožene naslove (Naslovi in naselja).' };
+  return { all:[...m.values()], nu, up, err:'' };
+}
+const addrKey = s => norm(String(s || '').replace(/\b\d{4}\s+(?=[A-ZČŠŽĆĐ])/g, '').replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' '));
+function addrIndex(){
+  const full = new Map(), street = new Map();
+  for (const a of ADDR.list){
+    const k = addrKey(a.t); full.set(k, a);
+    const i = k.indexOf(', '), st = i < 0 ? k : k.slice(0, i), city = i < 0 ? '' : k.slice(i + 2);
+    if (!street.has(st)) street.set(st, []); street.get(st).push({ a, city });
+  }
+  return { full, street };
+}
+/* Točno ujemanje celotnega besedila, sicer enaka ulica in številka (kraj se mora ujemati; brez kraja v iskanju ali datoteki samo, če je zadetek en sam) */
+function addrFind(idx, q){
+  const k = addrKey(q); if (!k) return null;
+  const f = idx.full.get(k); if (f) return f;
+  const i = k.indexOf(', '), st = i < 0 ? k : k.slice(0, i), city = i < 0 ? '' : k.slice(i + 2);
+  const c = idx.street.get(st); if (!c || !c.length) return null;
+  const same = (x, y) => x && y && (x === y || x.includes(y) || y.includes(x));
+  const byCity = city ? c.filter(e => same(e.city, city)) : [];
+  if (byCity.length === 1) return byCity[0].a;
+  if (byCity.length > 1) return null;
+  const noCity = c.filter(e => !e.city);
+  return c.length === 1 && (noCity.length === 1 || !city) ? c[0].a : null;
+}
+/* Ustanovam, klinikam in postaji (PGEO.items) dodeli točko iz uvoženih naslovov. o.over: prepiše tudi najdeno točko (ne ročne); o.only: samo en ključ */
+function addrToPlaces(o = {}){
+  const out = { found:0, items:0 };
+  if (!ADDR.list.length || typeof S === 'undefined' || !S) return out;
+  const idx = addrIndex(), now = new Date().toISOString();
+  let items = PGEO.items();
+  /* klinike in lastne ustanove brez vpisanega naslova se ujamejo samo po imenu (zunanje iskanje brez naslova ni mogoče) */
+  const have = new Set(items.map(i => i.key)), pl = S.places || [];
+  pl.forEach(x => {
+    if (!x.n || hasXYv(x.lat)) return;
+    const key = x.parent ? x.parent + ' – ' + x.n : x.n;
+    if (have.has(key) || (x.parent && !POIS.some(p => p.n === x.parent) && !pl.some(y => !y.parent && y.n === x.parent))) return;
+    items.push({ key, q:'' }); have.add(key);
+  });
+  if (o.only) items = items.filter(i => i.key === o.only);
+  out.items = items.length;
+  for (const it of items){
+    const g = pgOf(it.key);
+    if (g && (g[2] === 'rocno' || !o.over)) continue;
+    const tail = it.key.indexOf(' – ') >= 0 ? it.key.split(' – ').pop() : '';
+    let a = addrFind(idx, it.q), viaName = false;
+    if (!a){ a = addrFind(idx, it.key) || (tail ? addrFind(idx, tail) : null); viaName = !!a; }
+    if (!a) continue;
+    S.placeGeo = S.placeGeo || {};
+    S.placeGeo[it.key] = [a.lat, a.lon, (/\d/.test(a.t) || viaName) ? 'hisna' : 'ulica', now, PG_FILE + ': ' + a.t];
+    PGEO.tried.delete(it.key); out.found++;
+  }
+  if (out.found){ applyPlaceGeo(); save(); }
+  return out;
+}
+function importAddrCsv(txt){
+  const { rows, err, skipped } = parseCSV(txt); if (err){ UI.addrMsg = { err:true, t:err }; toast(err); rerender(); return; }
+  store.set('kp.addr', JSON.stringify(rows)); loadAddr();
+  const r = addrToPlaces({ over:true });
+  audit('naslovi.uvoz', { vrstic:rows.length, ustanov:r.found, vir:'csv' });
+  const m = `Uvoženih ${rows.length} naslovov` + (skipped ? ` (preskočenih ${skipped} izven občine)` : '') + (r.found ? `; točko iz datoteke je dobilo ${r.found} ustanov in klinik` : '');
+  UI.addrMsg = { t:m }; toast(m); rerender();
+}
+async function importAddrFile(f){
+  if (!f) return;
+  if (f.size > 12 * 1024 * 1024){ toast('Datoteka je prevelika (največ 12 MB)'); return; }
+  let txt = ''; try { txt = (await f.text()).replace(/^﻿/, ''); } catch(e){ toast('Datoteke ni mogoče prebrati'); return; }
+  if (!/^\s*[\[{]/.test(txt)) return importAddrCsv(txt);
+  const pr = parseAddrJson(txt); if (pr.err){ UI.addrMsg = { err:true, t:pr.err }; toast(pr.err); rerender(); return; }
+  const mg = mergeAddr(pr.rows); if (mg.err){ UI.addrMsg = { err:true, t:mg.err }; toast(mg.err); rerender(); return; }
+  const json = JSON.stringify(mg.all); store.set('kp.addr', json);
+  let kept = true; try { kept = localStorage.getItem('kp.addr') === json; } catch(e){ kept = false; }
+  loadAddr();
+  const r = addrToPlaces({ over:true });
+  audit('naslovi.uvoz', { vrstic:pr.rows.length, ustanov:r.found, vir:'json' });
+  const m = `Prebranih ${pr.rows.length} naslovov (${mg.nu} novih, ${mg.up} popravljenih)` + (pr.skipped ? `, preskočenih ${pr.skipped}` : '') + `; točko iz datoteke je dobilo ${r.found} od ${r.items} ustanov in klinik.` + (kept ? '' : ' Pozor: pomnilnik naprave je poln, naslovi veljajo samo do zaprtja strani.');
+  UI.addrMsg = { t:m, warn:!kept }; toast(m); rerender();
+}
+function addrFileCard(){
+  const msg = UI.addrMsg, nPg = Object.values((S && S.placeGeo) || {}).filter(isFileGeo).length;
+  return `<div class="card card-pad stack" id="pl-addrfile"><div class="card-head" style="margin:0"><h3>Naslovi iz datoteke (naslovi.json)</h3><span class="chip mono">naslovov: ${ADDR.list.length}${SHARED_ADDR.length ? ' (skupnih: ' + SHARED_ADDR.length + ')' : ''}</span>${nPg ? `<span class="chip ok">točk iz datoteke: ${nPg}</span>` : ''}</div>
+    <p class="hint" style="margin:0">Naloži <b>naslovi.json</b> (seznam [naslov, lat, lon]; enako obliko ustvari »Prenesi naslovi.json«). Naslovi se <b>dodajo</b> že uvoženim. Ustanova ali klinika, katere naslov ali ime se v datoteki ujema, takoj dobi <b>točko iz datoteke</b> (brez iskanja po spletu); ročno izbrana točka ostane. Točke ustanov se shranijo v skupno bazo in veljajo na vseh napravah; seznam naslovov je samo na tej napravi, če ga ne naložiš na GitHub (glej navodila 11.3).</p>
+    <div class="row"><input type="file" id="addrJsonFile" accept=".json,application/json,.csv,text/csv,text/plain" style="max-width:320px" aria-label="Naloži naslovi.json"><button type="button" class="btn sm" data-act="exportAddr">Prenesi naslovi.json</button></div>
+    ${msg ? `<p class="hint" style="margin:0" role="status"><span class="chip ${msg.err ? 'bad' : msg.warn ? 'warn' : 'ok'}">${msg.err ? 'napaka' : 'uvoz'}</span> ${esc(msg.t)}</p>` : ''}</div>`;
 }
 /* =====================================================================
    DOGODKI, PRIJAVA, ZAČETNI PODATKI, ZAGON
@@ -8997,7 +9136,7 @@ document.addEventListener('change', async e => {
   }
   if (el.id === 'dayPick' && el.value){ UI.date = el.value; ensureRange(addDays(UI.date, -1), addDays(UI.date, 1)); render(); return; }
   if (el.id === 'dispPick' && el.value){ UI.dDate = el.value; render(); return; }
-  if (el.id === 'csvFile' && el.files[0]){ const txt = await el.files[0].text(); const { rows, err, skipped } = parseCSV(txt); if (err){ toast(err); return; } store.set('kp.addr', JSON.stringify(rows)); loadAddr(); audit('naslovi.uvoz', { vrstic:rows.length }); toast(`Uvoženih ${rows.length} naslovov` + (skipped ? ` (preskočenih ${skipped} izven občine)` : '')); rerender(); return; }
+  if ((el.id === 'csvFile' || el.id === 'addrJsonFile') && el.files[0]){ const f = el.files[0]; el.value = ''; await importAddrFile(f); return; }
   if (el.id === 'jsonFile' && el.files[0]){ $('#dataBox').value = await el.files[0].text(); toast('Datoteka prebrana. Klikni »Uvozi podatke«.'); }
 });
 document.addEventListener('focusin', e => { if (e.target.matches && e.target.matches('[data-suggest]')) sgOpen(e.target); });
