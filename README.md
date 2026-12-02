@@ -9,6 +9,16 @@ Interna PWA za iPhone in Android: dispečer (knjiga, pacienti in nalogi, razpore
 
 **Pred prvim pravim pacientom** potrebuješ odobritev vodstva in pooblaščenca za varstvo podatkov (glej NAVODILA.md, razdelek 0.2). Do takrat uporabljaj samo izmišljene podatke.
 
+## Spremembe v2_13 (december 2026): točnejši naslovi – register GURS lokalno in Addrova
+Spremenjeno je **samo zaledje iskanja naslovov**. Zemljevid (ploščice OpenStreetMap), »Zemljevid dneva«, oznake, poti, plasti, upravljanje in videz, zapisi prevozov in Firebase so **nespremenjeni** (`56-map.js` in `style.css` sta enaka kot v v2_12_3, v `50-views.js` sta dodani samo kartici v Nastavitvah; zemljevid je lasten modul brez zunanjih knjižnic, **ne** knjižnica Leaflet, zato je nisem dodajal).
+- **Register naslovov GURS, lokalno (glavni vir):** Nastavitve → Naslovi in naselja → kartica »Register naslovov (GURS)«: naložiš datoteko registra (CSV ali GeoJSON; občina, naselje, ulica, hišna številka, dodatek, koordinate E/N v D96/TM), aplikacija jo pretvori v WGS84 in shrani v pomnilnik naprave (IndexedDB). Iskanje je lokalno (brez omrežja), brez šumnikov, točna hišna številka (tudi dodatek, npr. 15a) je prva; številke, ki je ni v registru, **ne ugiba** po sosednji. Za vse naprave: »Prenesi gurs.json« in naloži poleg `index.html`.
+- **Addrova (GURS prek spleta, neobvezno):** ključ v `config.js` (`addrova.key`) ali v aplikaciji (Nastavitve → Izračun). Addrova se vpraša samo za naslov, ki ga ni ne v naslovi.json ne v lokalnem registru; dobi **samo besedilo naslova**, nikoli med tipkanjem. Brez ključa se ne pokliče nikoli.
+- **Prednost virov:** ročno izbrana točka → naslovi.json → lokalni register GURS → Addrova → OpenStreetMap (Nominatim) → središče naselja. Ročno preverjene točke se nikoli ne prepišejo (tudi pri »Poišči vse znova«).
+- **Pretvorba D96/TM (EPSG:3794) → WGS84 (EPSG:4326)** je preverjena z neodvisno Krügerjevo vrsto in numeričnim poldnevnikom (razlika < 1 mm na vsej Sloveniji).
+- **Cestni strežnik (OSRM) zanesljivejši, vmesnik enak:** odpovedan strežnik gre za 45 s na konec vrste, en sam strežnik se ob prehodni napaki poskusi znova, enaka pot se ne prenaša dvakrat, napaka »točka predaleč od ceste« je razumljiva. Lasten strežnik OSRM ostaja možnost za kasneje (NAVODILA 11.6).
+- **Kje podrobno:** NAVODILA.md razdelek **11.12**. `firestore.rules`: brez sprememb. **`config.js`: dodan blok `addrova`; ne prepiši svojega `config.js`, ampak vanj prepiši samo ta blok.**
+- Preizkusi: 126 + 261 v brskalniku + 7 + 25. **Nisem preizkusil** pravega strežnika Addrova in prave datoteke GURS (glej NAVODILA 14).
+
 ## Spremembe v2_12_3 (december 2026): predaja pacientov ni več samodejna
 - **Razpored je spet tak, kot je bil pred predajo pacientov:** planer predaje nikoli ne izbere sam, zato posadke ne dobijo dodatnih vožnj za odvoz pacientov drugih posadk.
 - **Predaja je samo možnost z opozorilom:** kadar bi olajšala delo, se pokaže rumeno opozorilo (koliko dela, km in zamud bi prihranila in da pacient čaka na drugo posadko). **Vključiš jo ročno za dan** (potrditveno polje pod Zaposleni na delu ali gumb v opozorilu). Nastavitve → Izračun: »Samo opozorilo« ali »Izklopljeno«; stara vrednost »samodejno« se ob nalaganju spremeni v »samo opozorilo«.

@@ -55,6 +55,16 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
     const r = await nmock.fetch(rq.url(), {});
     route.fulfill({ status: r.status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(await r.json()) });
   });
+  const { createAddrovaMock } = require(SRC + '/tests/mock-addrova.js');
+  const amock = createAddrovaMock({});
+  const aseen = [];
+  await ctx.route(/^https:\/\/api\.addrova\.com\//, async route => {
+    const rq = route.request(), hd = rq.headers();
+    if (rq.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, x-api-key', 'access-control-allow-methods': 'POST, OPTIONS' } });
+    aseen.push({ url: rq.url(), headers: hd, body: JSON.parse(rq.postData() || '{}') });
+    const r = await amock.fetch(rq.url(), { method: rq.method(), headers: { 'X-API-Key': hd['x-api-key'], 'Content-Type': hd['content-type'] }, body: rq.postData() });
+    route.fulfill({ status: r.status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(await r.json()) });
+  });
   const page = await ctx.newPage();
   const errors = [], csp = [];
   const notFound = []; page.on('response', r => { if (r.status() === 404) notFound.push(r.url().replace(/^http:\/\/127\.0\.0\.1:\d+/, '')); });
@@ -72,6 +82,7 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
   /* pomoč: počakaj, da se stran neha osveževati (OSRM/Google odgovori sprožijo ponovni izris), da zasloni in klici niso odvisni od časa */
   await page.evaluate(() => { window.__rc = 0; const o = render; render = function(){ window.__rc++; return o.apply(this, arguments); }; });
   const settle = async (ms = 350) => { let last = -1; for (let i = 0; i < 40; i++){ const c = await page.evaluate(() => window.__rc); if (c === last) return; last = c; await page.waitForTimeout(ms); } };
+  const bsLoad = async (file, wait = 30000) => { await page.setInputFiles('#bsFile', file); await page.waitForSelector('.bs-row', { timeout: wait }).catch(async () => { await page.setInputFiles('#bsFile', file); await page.waitForSelector('.bs-row', { timeout: 60000 }); }); };   // občasen izpad dogodka »change«: en ponovni poskus
 
   // postavi dan: delovni dan, 3 vozniki + spremljevalec, prevozi v Ljubljano (3 bolnišnice) in Novo mesto
   const date = await page.evaluate(() => {
@@ -633,8 +644,7 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
   ok('skeniranje knjige: okno ponuja izbiro fotografij, kamero in iskreno navodilo (rokopisa računalnik v telefonu ne prebere, ime vpišeš ob izrezu)', !!(await page.$('#bsCam')) && /računalnik v telefonu ne prebere/.test(await page.textContent('.bscan')) && /ime izbereš s seznama pacientov/.test(await page.textContent('.bscan')));
   await page.waitForSelector('[data-role=bswarm][data-st=ok]', { timeout: 15000 });
   ok('skeniranje knjige: razpoznava se pripravi vnaprej ob odprtju okna (»pripravljena«), še preden je izbrana fotografija; knjižnica se naloži enkrat', bookSeen.length === 1 && /pripravljena/.test(await page.textContent('[data-role=bswarm]')), String(bookSeen.length));
-  await page.setInputFiles('#bsFile', { name:'stran.png', mimeType:'image/png', buffer:bpng });
-  await page.waitForSelector('.bs-row', { timeout: 90000 });
+  await bsLoad({ name:'stran.png', mimeType:'image/png', buffer:bpng });
   const bs1 = await page.evaluate(() => { const q = l => document.querySelectorAll(`.bs-row[data-lv=${l}]`).length; return { rows:document.querySelectorAll('.bs-row').length, ok:q('ok'), chk:q('chk'), bad:q('bad'), crops:[...document.querySelectorAll('.bs-crop')].filter(i => /^data:image\/jpeg/.test(i.src)).length, date:document.getElementById('bs-date').value, dateLv:document.querySelector('[data-role=bsdate]').dataset.lv, sum:document.querySelector('[data-role=bssum]').textContent.replace(/\s+/g, ' '), on:[...document.querySelectorAll('[data-bs=on]')].map(c => c.checked ? 1 : 0).join(''), done:document.querySelector('[data-bs=done]').checked }; });
   ok('skeniranje knjige: branje prek izoliranega okvirja da 9 vrstic: 4 zeleno, 2 rumeno, 3 rdeče, vsaka s sliko izreza', bs1.rows === 9 && bs1.ok === 4 && bs1.chk === 2 && bs1.bad === 3 && bs1.crops === 9 && bookSeen.length === 1, JSON.stringify(bs1));
   ok('skeniranje knjige: datum je prebran s slike in označen »preveri«, povzetek šteje ✔ ⚠ ✖, rdeče vrstice niso izbrane, prevozi za nazaj so »opravljeni«', bs1.date === bsDay && bs1.dateLv === 'chk' && /✔ 4 prebrano/.test(bs1.sum) && /⚠ 2 preveri/.test(bs1.sum) && /✖ 3 popravi/.test(bs1.sum) && bs1.on === '111010101' && bs1.done === true, JSON.stringify({ date:bs1.date, dateLv:bs1.dateLv, on:bs1.on, done:bs1.done, sum:bs1.sum }));
@@ -769,8 +779,7 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
   const cDay = await page.evaluate(([d, m]) => { let x = addDays(d, -3); while (isStandby(x) || x === m) x = addDays(x, -1); S.patients.find(p => p.name === 'Horvat Marija').addr = 'Križe 3'; S.patients.find(p => p.name === 'Horvat Marija').phone = '041 555 666'; return x; }, [bsDay, manDay]);
   await openBs('ocr/vendor/tess-card.js');
   await page.waitForSelector('[data-role=bswarm][data-st=ok]', { timeout: 15000 });
-  await page.setInputFiles('#bsFile', { name:'kartice.png', mimeType:'image/png', buffer:cpng });
-  await page.waitForSelector('.bs-row', { timeout: 90000 });
+  await bsLoad({ name:'kartice.png', mimeType:'image/png', buffer:cpng });
   const cd1 = await page.evaluate(() => { const rows = [...document.querySelectorAll('.bs-row')]; return { n:rows.length, nrs:rows.map(r => r.querySelector('[data-bs=nr]').value).join(','), crops:rows.filter(r => r.querySelector('img.bs-crop[src^="data:image/jpeg"]')).length, banner:/poravnan izrez/.test(document.querySelector('.bscan').textContent), blank:document.querySelector('details.bs-blank') ? document.querySelectorAll('details.bs-blank .bs-blankrow').length : 0, blankTxt:document.querySelector('details.bs-blank summary') ? document.querySelector('details.bs-blank summary').textContent : '', pages:UI.modal.pages, card:UI.modal.cardMode }; });
   ok('kartice: najdeni so 4 prevozi s sliko izreza (številke 1–4), prazni kartici 5 in 6 sta v zloženem razdelku (ne izgubljeni), pasica pove, da je pisava prebrana le deloma', cd1.n === 4 && cd1.nrs === '1,2,3,4' && cd1.crops === 4 && cd1.banner && cd1.blank === 2 && /2 kartici|2 kartic/.test(cd1.blankTxt) && /5, 6/.test(cd1.blankTxt) && cd1.card, JSON.stringify(cd1));
   await page.screenshot({ path: OUT + '/9f-scan-kartice.png' });
@@ -831,7 +840,7 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
   ok('oblak: preizkus povezave pošlje en zahtevek (naslov EU, ključ v zahtevku, DOCUMENT_TEXT_DETECTION, jezik sl, JPEG) in pokaže, kaj je Google prebral', /^https:\/\/eu-vision\.googleapis\.com\/v1\/images:annotate\?key=TESTKEY123$/.test(tq.url) && tr.features && tr.features[0].type === 'DOCUMENT_TEXT_DETECTION' && (tr.imageContext.languageHints || []).includes('sl') && /^\/9j\//.test((tr.image || {}).content || '') && /Povezava deluje/.test(await page.textContent('[data-role=bscloudtest]')), JSON.stringify({ url:tq.url, n:visionSeen.length, t:await page.textContent('[data-role=bscloudtest]') }));
   visionMode = 'cards';
   await page.setInputFiles('#bsFile', { name:'kartice.png', mimeType:'image/png', buffer:cpng });
-  await page.waitForSelector('.bs-row', { timeout: 90000 });
+  await page.waitForSelector('.bs-row', { timeout: 30000 }).catch(async () => { await page.setInputFiles('#bsFile', { name:'kartice.png', mimeType:'image/png', buffer:cpng }); await page.waitForSelector('.bs-row', { timeout: 60000 }); });   // občasen izpad dogodka »change« pri hitrem zaporedju korakov: en ponovni poskus
   const vq = visionSeen[1] || { headers:{}, body:{} };
   const vr = await page.evaluate(() => { const rows = [...document.querySelectorAll('.bs-row')]; return { n:rows.length, blank:document.querySelectorAll('details.bs-blank .bs-blankrow').length, banner:/Pisavo je prebral Google/.test(document.querySelector('.bscan').textContent) }; });
   ok('oblak: stran gre na Google samo enkrat (barvna JPEG slika, ne črno-bela), Tesseract se ne naloži, najdene so 4 kartice, prazni sta v zloženem razdelku, pasica pove, da je pisavo prebral Google', visionSeen.length === 2 && /^\/9j\//.test(((vq.body.requests || [])[0].image || {}).content || '') && neverSeen === 0 && vr.n === 4 && vr.blank === 2 && vr.banner, JSON.stringify({ n:visionSeen.length, vr, neverSeen }));
@@ -1060,6 +1069,7 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
   /* klinika: gumb v vrstici tabele */
   const clinicBtn = page.locator('.edtable [data-act=placePick]').first();
   ok('klinike: v tabeli klinik je pri vsaki vrstici gumb »Izberi na zemljevidu«', (await clinicBtn.count()) >= 1);
+  await page.waitForFunction(() => !PGEO.info().running, null, { timeout: 60000 }); await settle();   // ozadnje iskanje točk ne sme med klikom ponovno izrisati tabele
   await page.locator('.edtable details.menu:has([data-act=placePick]) > summary').first().click();
   await clinicBtn.click(); await page.waitForSelector('#modal:not([hidden]) .modal .imap .imap-vp');
   const bbc = await page.locator('#modal .imap-vp').boundingBox();
@@ -1096,6 +1106,95 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
   await page.waitForFunction(() => ADDR.list.length >= 4, null, { timeout: 10000 });
   ok('Naslovi in naselja: naslovi.json se tudi tam doda k že uvoženim (ne nadomesti)', await page.evaluate(() => JSON.parse(localStorage.getItem('kp.addr')).length === 4));
   await page.evaluate(() => { store.del('kp.addr'); loadAddr(); Object.keys(S.placeGeo || {}).filter(k => isFileGeo(S.placeGeo[k])).forEach(k => PGEO.clear(k)); UI.addrMsg = null; });
+
+  /* ================= v2_13: register naslovov GURS (lokalno), Addrova in nespremenjen zemljevid dneva ================= */
+  {
+    const { gursCsv } = require(SRC + '/tests/gurs-fixture.js');
+    await page.evaluate(() => { store.del('kp.gkey'); GOOGLE.forget(); rerender(); });   // Google ključ iz prejšnjega preizkusa: v tem delu računa kilometrino brezplačni način (OSM)
+    let nOff = 0, aOff = 0;   // le zahtevki od izbire naslova naprej
+    const reqFor = re => nseen.slice(nOff).map(x => decodeURIComponent(x.url)).concat(aseen.slice(aOff).map(x => x.body.q || '')).filter(u => re.test(u));
+    await page.click('[data-nav="nastavitve"]'); await page.click('[data-act="setTab"][data-k="naslovi"]'); await page.waitForSelector('#gursFile', { state: 'attached' });
+    const g0 = await page.evaluate(() => { const g = document.querySelector('#gurs-card'), c = document.querySelector('#csvFile').closest('.card'); return { first: !!g && (g.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, chip: g.querySelector('.chip').textContent, n: GURS.count(), accept: document.querySelector('#gursFile').accept }; });
+    ok('GURS: kartica »Register naslovov« je na vrhu zavihka Naslovi, na začetku prazna, sprejme .csv in .json', g0.first && /ni uvožen/.test(g0.chip) && g0.n === 0 && /\.csv/.test(g0.accept) && /\.json/.test(g0.accept), JSON.stringify(g0));
+    const nBase = nseen.length + aseen.length;
+    await page.setInputFiles('#gursFile', { name: 'RN_poskus.csv', mimeType: 'text/csv', buffer: Buffer.from(gursCsv()) });
+    await page.waitForFunction(() => GURS.count() > 10, null, { timeout: 15000 });
+    const g1 = await page.evaluate(async () => {
+      const row = await new Promise((res, rej) => { const q = indexedDB.open('kp-gurs', 1); q.onsuccess = () => { const r = q.result.transaction('kv').objectStore('kv').get('rows'); r.onsuccess = () => { q.result.close(); res(r.result); }; r.onerror = () => rej(r.error); }; q.onerror = () => rej(q.error); });
+      return { msg: document.querySelector('#gurs-card [role=status]').textContent, chip: document.querySelector('#gurs-card .chip').textContent, n: GURS.count(), stored: row && row.rows && row.rows.length };
+    });
+    ok('GURS: uvoz CSV (D96/TM): izbrane občine uvožene, druge preskočene, indeks shranjen v pomnilnik naprave (IndexedDB)', g1.n === 17 && g1.stored === 17 && /Prebranih 17/.test(g1.msg) && /preskočenih 1 drugih občin/.test(g1.msg) && /naslovov: 17/.test(g1.chip), JSON.stringify(g1));
+    ok('GURS: uvoz in iskanje ne sprožita nobenega zahtevka v omrežje', nseen.length + aseen.length === nBase, String(nseen.length + aseen.length - nBase));
+    await settle();   // po uvozu se stran še nekaj časa osvežuje (točke ustanov): vnos ne sme izginiti med pisanjem
+    await page.fill('#gurs-card input[name=q]', 'cernelceva cesta 15a brezice'); await page.click('#gurs-card form[data-form=gursTest] button[type=submit]');
+    await page.waitForFunction(() => /najden/.test(document.querySelector('#gurs-card').textContent), null, { timeout: 10000 });
+    const g2 = await page.$eval('#gurs-card', e => e.textContent.replace(/\s+/g, ' '));
+    const gm = /(\d{2}\.\d{6}), (\d{2}\.\d{6})/.exec(g2);
+    ok('GURS: preizkus naslova brez šumnikov najde »Černelčeva cesta 15a, Brežice« s pravilno pretvorjenimi koordinatami (EPSG:3794 → 4326)', /Černelčeva cesta 15a, Brežice/.test(g2) && gm && Math.abs(+gm[1] - 45.9079) < 2e-6 && Math.abs(+gm[2] - 15.6006) < 2e-6, gm ? gm[0] : g2.slice(0, 160));
+    await page.screenshot({ path: OUT + '/v213-gurs-card.png', fullPage: true });
+
+    /* samodokončanje + točka voženj + zemljevid dneva */
+    nOff = nseen.length; aOff = aseen.length;
+    await page.click('[data-nav="dan"]'); await page.waitForSelector('.rrow');
+    const rid = await page.evaluate(d => { UI.date = d; UI.view = 'dan'; UI.openRide = ''; render(); const l = filledRides(d), x = l.find(y => y.r.name === 'Pacient 71') || l[0]; window.__rid = x ? x.r.id : null; return window.__rid; }, date);
+    ok('GURS: dan s prevozi je pripravljen za preizkus', !!rid, String(rid));
+    await page.evaluate(() => { UI.openRide = window.__rid; rerender(); });
+    await page.waitForSelector('.editor [data-f=from]');
+    await page.click('.editor [data-f=from]', { clickCount: 3 }); await page.keyboard.type('Cernelceva cesta 8');
+    await page.waitForSelector('#suggest:not([hidden]) button');
+    const sgs = await page.$$eval('#suggest button', bs => bs.map(b => b.textContent));
+    ok('samodokončanje: točna hišna številka iz GURS je prva, tudi brez šumnikov', /^Černelčeva cesta 8, Brežice/.test(sgs[0]) && /GURS/.test(sgs[0]), JSON.stringify(sgs.slice(0, 3)));
+    await page.screenshot({ path: OUT + '/v213-autocomplete.png' });
+    await page.click('#suggest button >> nth=0');
+    await page.waitForFunction(() => { const r = filledRides(UI.date).find(y => y.r.id === window.__rid).r; return r.gf && Math.abs(r.gf[0] - 45.90702) < 2e-5; }, null, { timeout: 20000 }).catch(async e => { console.log('    DEBUG', JSON.stringify(await page.evaluate(() => { const r = filledRides(UI.date).find(y => y.r.id === window.__rid).r; return { from: r.from, to: r.to, gf: r.gf, gp: r.gp, kmSrc: r.kmSrc, kmAt: r.kmAt, km: r.km, geo: geo(r.from).kind, open: UI.openRide, val: document.querySelector('.editor [data-f=from]') && document.querySelector('.editor [data-f=from]').value }; }))); throw e; }); await settle();
+    const gr = await page.evaluate(() => { const r = filledRides(UI.date).find(y => y.r.id === window.__rid).r; return { from: r.from, gf: r.gf, gp: r.gp, km: r.km, src: r.kmSrc }; });
+    ok('prevoz: točka »Od« je iz GURS (hišna številka), kilometrina se preračuna po cestah OSRM', gr.from === 'Černelčeva cesta 8, Brežice' && Math.abs(gr.gf[1] - 15.59902) < 2e-5 && gr.gp[0] === 'hisna' && gr.km > 0 && gr.src === 'osm', JSON.stringify(gr));
+    ok('prevoz: za naslov iz GURS ni bilo iskanja v Nominatim ali Addrova', reqFor(/cernel|nelčev|Cernel/i).length === 0, reqFor(/cernel|nelčev|Cernel/i).join(' | '));
+    await page.evaluate(() => { UI.openRide = ''; rerender(); });
+    await page.evaluate(d => { UI.dDate = d; }, date); await page.click('[data-nav="dispecer"]'); await page.waitForSelector('details[data-sect="daymap"]');
+    await page.click('details[data-sect="daymap"] > summary'); await page.waitForSelector('.imap[data-map^="day|"] .imap-line', { timeout: 10000 });
+    await page.waitForFunction(() => { const l = document.querySelector('.imap[data-map^="day|"]')?.parentElement.querySelector('.rleg')?.textContent || ''; return /Vse vožnje|po cestah/.test(l) && !/Nalagam/.test(l); }, null, { timeout: 15000 });
+    await page.waitForFunction(() => !document.querySelector('.imap[data-map^="day|"] .imap-line.est'), null, { timeout: 8000 }).catch(() => {});
+    const dm = await page.evaluate(() => { const e = document.querySelector('.imap[data-map^="day|"]'), d = dayMapSpec(UI.dDate, computePlan(UI.dDate)); return { lines: e.querySelectorAll('.imap-line').length, est: e.querySelectorAll('.imap-line.est').length, pins: e.querySelectorAll('.imap-pin').length, tiles: e.querySelectorAll('.imap-t').length, gurs: d.spec.pins.some(p => Math.abs(p.lat - 45.90702) < 1e-4 && Math.abs(p.lon - 15.59902) < 1e-4), leg: e.parentElement.querySelector('.rleg').textContent }; });
+    ok('Zemljevid dneva (OpenStreetMap) deluje kot prej: ploščice, poti po cestah, oznake', dm.lines >= 2 && dm.est === 0 && dm.pins >= 4 && dm.tiles >= 1, JSON.stringify(dm));
+    ok('Zemljevid dneva: oznaka prevzema je na točki iz GURS', dm.gurs);
+    await page.waitForTimeout(300); await page.locator('details[data-sect="daymap"]').screenshot({ path: OUT + '/v213-daymap.png' });
+    await page.click('details[data-sect="daymap"] > summary');
+
+    /* Addrova: ključ na napravi, preizkus, zahtevki */
+    await page.click('[data-nav="nastavitve"]'); await page.click('[data-act="setTab"][data-k="planiranje"]'); await page.waitForSelector('#akey');
+    const a0 = await page.evaluate(() => ({ dis: document.querySelector('[data-act=addrovaTest]').disabled, chip: [...document.querySelectorAll('.card')].find(c => /Addrova: naslovi/.test(c.textContent)).querySelector('.chip').textContent }));
+    ok('Addrova: brez ključa je izklopljena (preizkus onemogočen), nič se ne pošilja', a0.dis && /ključ ni vnesen/.test(a0.chip) && aseen.length === 0, JSON.stringify(a0));
+    const KEY = amock.key;
+    await page.fill('#akey', KEY); await page.click('[data-act=akeySave]'); await page.waitForSelector('[data-act=akeyClear]');
+    await page.click('[data-act=addrovaTest]'); await page.waitForFunction(() => /Addrova deluje|Preizkus ni uspel/.test(document.body.textContent), null, { timeout: 15000 });
+    const a1 = await page.evaluate(k => ({ txt: document.body.textContent.replace(/\s+/g, ' '), stored: localStorage.getItem('kp.akey') === k, inState: JSON.stringify(S).includes(k), inOther: Object.keys(localStorage).filter(x => x !== 'kp.akey').some(x => (localStorage.getItem(x) || '').includes(k)) }), KEY);
+    ok('Addrova: preizkus uspe (ZD Brežice blizu postaje), ključ je samo na tej napravi in ni v stanju aplikacije/bazi', /Addrova deluje/.test(a1.txt) && a1.stored && !a1.inState && !a1.inOther, a1.txt.slice(a1.txt.indexOf('Addrova deluje'), a1.txt.indexOf('Addrova deluje') + 120));
+    const q0 = aseen[0];
+    ok('Addrova: zahtevek POST /v1/geocode z glavo X-API-Key; samo besedilo naslova, brez piškotkov in Referer', aseen.length === 1 && /\/v1\/geocode$/.test(q0.url) && q0.headers['x-api-key'] === KEY && q0.body.country === 'SI' && Object.keys(q0.body).sort().join() === 'country,limit,q' && !q0.headers.cookie && !q0.headers.referer, JSON.stringify({ n: aseen.length, h: Object.keys(q0.headers), b: q0.body }));
+    await page.screenshot({ path: OUT + '/v213-addrova-card.png', fullPage: true });
+    const nn0 = nseen.length;
+    const rz = await page.evaluate(() => GEOC.resolve('Zaloška cesta 7, Ljubljana').then(r => ({ src: r.src, prec: r.prec, lat: r.lat, lon: r.lon }), e => ({ err: e.message })));
+    ok('Addrova: naslov zunaj registra (Ljubljana) dobi točko hišne številke iz Addrova (rooftop), brez iskanja v OSM', rz.src === 'addrova' && rz.prec === 'hisna' && Math.abs(rz.lat - 46.05403) < 1e-6 && nseen.length === nn0 && aseen.length === 2 && aseen[1].body.q === 'Zaloška cesta 7, Ljubljana', JSON.stringify(rz) + ' ' + aseen.length);
+    const rg = await page.evaluate(() => GEOC.resolve('Černelčeva cesta 15, Brežice').then(r => r.src));
+    ok('naslov iz GURS ima prednost: Addrova se zanj ne pokliče', rg === 'gurs' && aseen.length === 2, rg + ' ' + aseen.length);
+    await page.click('[data-act="setTab"][data-k="planiranje"]'); await page.evaluate(() => rerender());
+    const a2 = await page.$$eval('.card', els => (els.map(e => e.textContent.replace(/\s+/g, ' ')).find(t => /Addrova: naslovi/.test(t)) || ''));
+    ok('Addrova: kartica kaže stanje, število zahtevkov in vir podatkov (pripis GURS)', /deluje/.test(a2) && /2 zahtevkov/.test(a2) && /GURS/.test(a2), a2.slice(a2.indexOf('V tej seji'), a2.indexOf('V tej seji') + 160));
+    await page.click('[data-act=akeyClear]'); await page.waitForSelector('[data-act=addrovaTest][disabled]');
+    ok('Addrova: izbris ključa ga odstrani z naprave in izklopi klice', await page.evaluate(() => localStorage.getItem('kp.akey') === null && ADDROVA.enabled() === false));
+
+    /* izbris registra: aplikacija deluje kot prej */
+    await page.click('[data-nav="nastavitve"]'); await page.click('[data-act="setTab"][data-k="naslovi"]'); await page.waitForSelector('[data-act=gursClear]');
+    await page.click('[data-act=gursClear]'); await page.waitForFunction(() => GURS.count() === 0, null, { timeout: 5000 });
+    const gcl = await page.evaluate(async () => {
+      const row = await new Promise((res, rej) => { const q = indexedDB.open('kp-gurs', 1); q.onsuccess = () => { const r = q.result.transaction('kv').objectStore('kv').get('rows'); r.onsuccess = () => { q.result.close(); res(r.result); }; r.onerror = () => rej(r.error); }; q.onerror = () => rej(q.error); });
+      Object.keys(S.placeGeo || {}).filter(k => isProtectedGeo(S.placeGeo[k]) && /^GURS: /.test(String(S.placeGeo[k][4] || ''))).forEach(k => PGEO.clear(k));
+      const g = geo('Černelčeva cesta 8, Brežice'); return { stored: row === undefined, kind: g.kind, src: g.src || '' };
+    });
+    ok('GURS: izbris registra odstrani podatke z naprave in aplikacija se vrne na središče naselja (kot prej)', gcl.stored && gcl.kind !== 'addr' && gcl.src !== 'gurs', JSON.stringify(gcl));
+    await page.click('[data-nav="dan"]'); await page.waitForSelector('.rrow');
+  }
 
   // objava razporeda: lokalni način nima Firebase, zato samo preveri, da gumb ne sproži napake
   ok('brez zunanjih klicev razen OSRM', external.length === 0, external.slice(0, 3).join(', '));

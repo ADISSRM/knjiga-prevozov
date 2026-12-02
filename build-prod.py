@@ -14,7 +14,7 @@ css = '\n'.join(re.findall(r'<style>(.*?)</style>', head, re.S))
 assert css.strip(), 'CSS ni najden'
 (out / 'style.css').write_text(css, encoding='utf-8')
 
-order = ['20-data', '30-core', '35-db', '37-geocode', '38-routing', '39-google', '40-planner', '45-pacienti', '46-nalogscan', '47-nalogprint', '48-bookprint', '49-bookscan', '50-views', '51-planui', '52-views2', '53-nalogui', '54-quick', '55-live', '56-map', '57-bookui', '58-placeui', '60-main']
+order = ['20-data', '30-core', '35-db', '37-geocode', '38-routing', '39-google', '40-planner', '45-pacienti', '46-nalogscan', '47-nalogprint', '48-bookprint', '49-bookscan', '50-views', '51-planui', '52-views2', '53-nalogui', '54-quick', '55-live', '56-map', '57-bookui', '58-placeui', '59-gurs', '60-main']
 js = '\n'.join((src / f'{n}.js').read_text(encoding='utf-8') for n in order)
 (out / 'app.js').write_text(js, encoding='utf-8')
 body = (src / '10-body.html').read_text(encoding='utf-8')
@@ -27,8 +27,8 @@ csp = "; ".join([
     # podlaga zemljevida: ploščice OpenStreetMap. Če v config.js zamenjaš tiles.url, dodaj njegov izvor sem.
     "img-src 'self' data: blob: https://tile.openstreetmap.org",
     "font-src 'self'",
-    # povezave: Firebase + strežnik za cestno usmerjanje (OSRM; samo koordinate) + iskanje naslovov (Nominatim; samo besedilo naslova). Če ju zamenjaš (config.js → routing / geocode), dodaj izvor sem.
-    "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://router.project-osrm.org https://routing.openstreetmap.de https://nominatim.openstreetmap.org",
+    # povezave: Firebase + strežnik za cestno usmerjanje (OSRM; samo koordinate) + iskanje naslovov (Nominatim; samo besedilo naslova) + Addrova (GURS; samo besedilo naslova, samo s ključem). Če jih zamenjaš (config.js → routing / geocode / addrova), dodaj izvor sem.
+    "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://router.project-osrm.org https://routing.openstreetmap.de https://nominatim.openstreetmap.org https://api.addrova.com",
     "manifest-src 'self'", "worker-src 'self'", "frame-src 'self'",   # izoliran okvir za OCR (ocr/ocr.html) ima svoj, ločen CSP
    
     "base-uri 'none'", "form-action 'self'", "object-src 'none'"])
@@ -89,6 +89,7 @@ for of in (dep / 'ocr').glob('*'):
     elif of.is_dir(): shutil.copytree(of, out / 'ocr' / of.name, dirs_exist_ok=True)   # ocr/vendor/: lasten izvod knjižnice       # okvir za razpoznavo besedila (neobvezno: ocr/vendor/ za lastno kopijo knjižnice)
 if (dep / 'naslovi.json').exists(): shutil.copy(dep / 'naslovi.json', out / 'naslovi.json')
 if (dep / 'razdalje.json').exists(): shutil.copy(dep / 'razdalje.json', out / 'razdalje.json')
+if (dep / 'gurs.json').exists(): shutil.copy(dep / 'gurs.json', out / 'gurs.json')
 build = hashlib.sha256(''.join((out / n).read_text(encoding='utf-8') for n in ('app.js', 'style.css', 'index.html', 'boot.js')).encode()).hexdigest()[:10]
 (out / 'sw.js').write_text((dep / 'sw.js').read_text(encoding='utf-8').replace('__BUILD__', build), encoding='utf-8')
 print('dist OK, build', build, {p.name: p.stat().st_size for p in out.iterdir() if p.is_file()})

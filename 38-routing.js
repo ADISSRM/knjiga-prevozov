@@ -58,29 +58,42 @@ const ROUTE = (() => {
   }
 
   /* ---------- Omrežje ---------- */
+  /* v2_13: zanesljivost. Strežnik, ki je pravkar odpovedal (izpad, 5xx, neveljaven odgovor, časovna omejitev), se 45 s postavi na konec vrste (drug strežnik je na vrsti
+     takoj), vendar se ne izključi (če drugih ni, se še vedno poskusi). Če je nastavljen samo en strežnik (npr. lasten), se ob prehodni napaki poskusi še enkrat.
+     Pri 429 se upošteva glava Retry-After. Vmesnik (http → JSON OSRM) se ne spremeni. */
+  const down = new Map();
   async function http(path){
-    const list = urls(); if (!list.length) throw new Error('Cestni strežnik ni nastavljen (config.js → routing.url).');
+    const all = urls(); if (!all.length) throw new Error('Cestni strežnik ni nastavljen (config.js → routing.url).');
     if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('Ni povezave z internetom.');
+    const t = Date.now(), ord = all.map((u, i) => all[(active + i) % all.length]);
+    const list = ord.filter(u => (down.get(u) || 0) <= t).concat(ord.filter(u => (down.get(u) || 0) > t));
     let last = null;
-    for (let k = 0; k < list.length; k++){
-      const base = list[(active + k) % list.length];
+    for (const base of list){
       for (let attempt = 0; attempt < 2; attempt++){
         const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const to = setTimeout(() => { if (ac) ac.abort(); }, R.timeoutMs);
+        let transient = false, timedOut = false;
         try {
           const res = await R.fetch(base + path, { method:'GET', mode:'cors', credentials:'omit', referrerPolicy:'no-referrer', cache:'no-store', signal:ac ? ac.signal : undefined });
           clearTimeout(to);
-          if (res.status === 429){ last = new Error('Strežnik omejuje število zahtev (429).'); await sleep(attempt ? 0 : 1500); if (attempt) break; continue; }
+          if (res.status === 429){
+            const ra = +(res.headers && res.headers.get && res.headers.get('Retry-After')) || 0;
+            last = new Error('Strežnik omejuje število zahtev (429).');
+            if (attempt) break; await sleep(Math.min(5000, Math.max(1500, ra * 1000))); continue;
+          }
           let j = null; try { j = await res.json(); } catch(e){}
-          if (res.status >= 500){ last = new Error('Strežnik ' + res.status); break; }
-          if (!j){ last = new Error('Neveljaven odgovor strežnika (' + res.status + ').'); break; }
-          active = (active + k) % list.length; R.url = base;
-          return j;
-        } catch(e){ clearTimeout(to); last = e && e.name === 'AbortError' ? new Error('Strežnik ne odgovarja (časovna omejitev).') : e; break; }
+          if (res.status >= 500){ last = new Error('Strežnik ' + res.status); transient = true; }
+          else if (!j){ last = new Error('Neveljaven odgovor strežnika (' + res.status + ').'); transient = true; }
+          else { active = all.indexOf(base); down.delete(base); R.url = base; return j; }
+        } catch(e){ clearTimeout(to); timedOut = !!(e && e.name === 'AbortError'); last = timedOut ? new Error('Strežnik ne odgovarja (časovna omejitev).') : e; transient = true; }
+        if (transient){ down.set(base, Date.now() + 45000); if (list.length === 1 && attempt === 0 && !timedOut){ await sleep(700); continue; } }
+        break;
       }
     }
     throw last || new Error('Cestni strežnik ni dosegljiv.');
   }
+  /* poizvedba, ki mora uspeti (kilometrina): ob popolnem izpadu (vsi strežniki) še en krog po kratkem premoru */
+  async function httpRetry(path){ try { return await http(path); } catch(e){ if (e && e.code) throw e; await sleep(1500); return http(path); } }
 
   /* Matrika vseh parov med točkami (bloki po 40 koordinat na vsako stran: največ 80 na zahtevek, javni OSRM dovoli 100). */
   async function fetchMatrix(pts, progress){
@@ -192,11 +205,16 @@ const ROUTE = (() => {
   }
 
   /* ---------- Geometrija poti (za prikaz na karti) ---------- */
+  const pathFlight = new Map();      // v2_13: enaka pot, ki se že prenaša, se ne zahteva dvakrat
   async function path(points){
     const pts = points.filter(routable).filter((p, i, a) => !i || key(p) !== key(a[i - 1]));
     if (pts.length < 2) return null;
     const k = pts.map(key).join('|');
     if (geoCache.has(k)) return geoCache.get(k);
+    if (pathFlight.has(k)) return pathFlight.get(k);
+    const pr = pathLoad(pts, k).finally(() => pathFlight.delete(k)); pathFlight.set(k, pr); return pr;
+  }
+  async function pathLoad(pts, k){
     const res = await http('/route/v1/driving/' + pts.map(p => p.lon.toFixed(5) + ',' + p.lat.toFixed(5)).join(';') + '?overview=full&geometries=geojson&steps=false');   // polna geometrija: črta sledi cesti (poenostavljena bi rezala ovinke in izgledala kot zračna črta)
     if (res.code !== 'Ok' || !res.routes || !res.routes[0]) throw new Error('OSRM: ' + (res.code || 'brez poti'));
     const r0 = res.routes[0];
@@ -221,7 +239,8 @@ const ROUTE = (() => {
     if (v && v !== NONE) return Promise.resolve({ km:v.m / 1000, min:v.s / 60, snap:[0, 0] });
     const job = async () => {
       if (exactCache.has(ck)) return exactCache.get(ck);
-      const res = await http('/route/v1/driving/' + a.lon.toFixed(5) + ',' + a.lat.toFixed(5) + ';' + b.lon.toFixed(5) + ',' + b.lat.toFixed(5) + '?overview=false&alternatives=false&steps=false');
+      const res = await httpRetry('/route/v1/driving/' + a.lon.toFixed(5) + ',' + a.lat.toFixed(5) + ';' + b.lon.toFixed(5) + ',' + b.lat.toFixed(5) + '?overview=false&alternatives=false&steps=false');
+      if (res.code === 'NoSegment') throw Object.assign(new Error('Točka naslova je predaleč od ceste ali zunaj zemljevida (OSRM: NoSegment). Popravi točko na zemljevidu.'), { code:'noroute' });
       if (res.code === 'NoRoute' || (res.code === 'Ok' && !(res.routes && res.routes[0]))) throw Object.assign(new Error('Med naslovoma ni poti po cestah.'), { code:'noroute' });
       if (res.code !== 'Ok' || !res.routes || !res.routes[0]) throw new Error('OSRM: ' + (res.code || 'neveljaven odgovor') + (res.message ? ' – ' + res.message : ''));
       const r0 = res.routes[0], w = res.waypoints || [];
@@ -252,7 +271,7 @@ const ROUTE = (() => {
     return out;
   }
 
-  function clear(){ cache.clear(); gen.clear(); pending.clear(); snapFar.clear(); geoCache.clear(); exactCache.clear(); coolUntil = 0; backoff = 0; store.del('kp.route.v1'); R.version++; if (typeof PLAN_CACHE !== 'undefined') PLAN_CACHE.clear(); notify('data'); }
+  function clear(){ cache.clear(); gen.clear(); pending.clear(); snapFar.clear(); geoCache.clear(); exactCache.clear(); down.clear(); coolUntil = 0; backoff = 0; store.del('kp.route.v1'); R.version++; if (typeof PLAN_CACHE !== 'undefined') PLAN_CACHE.clear(); notify('data'); }
   /* Ob odjavi: pozabi vse, kar ni splošna točka (npr. hišni naslovi pacientov), in geometrije poti. Splošne točke ostanejo v predpomnilniku. */
   function forget(){
     for (const k of [...cache.keys()]){ const [a, b] = k.split('>'); if (!gen.has(a) || !gen.has(b)) cache.delete(k); }

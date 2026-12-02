@@ -6,7 +6,7 @@ function makeCtx(opts = {}){
   const ls = { getItem:k => mem.has(k) ? mem.get(k) : null, setItem:(k,v) => mem.set(k, String(v)), removeItem:k => mem.delete(k), key:i => [...mem.keys()][i] ?? null, get length(){ return mem.size; } };
   const noop = () => {};
   const el = () => ({ addEventListener:noop, classList:{ add:noop, remove:noop, toggle:noop }, style:{}, dataset:{}, appendChild:noop, remove:noop, setAttribute:noop, querySelector:() => null, querySelectorAll:() => [] });
-  const ctx = { console, setTimeout, clearTimeout, setInterval:() => 0, clearInterval:noop, Math, JSON, Date, Map, Set, Promise, Intl, URL, AbortController, TextEncoder,
+  const ctx = { console, setTimeout, clearTimeout, setInterval:() => 0, clearInterval:noop, Math, JSON, Date, Map, Set, Promise, Intl, URL, AbortController, TextEncoder, TextDecoder,
     localStorage:ls, sessionStorage:{ getItem:() => null, setItem:noop, removeItem:noop },
     document:{ addEventListener:noop, querySelector:() => null, querySelectorAll:() => [], createElement:el, activeElement:null, body:el(), documentElement:{ dataset:{} } },
     navigator:{ onLine:true, clipboard:{} }, location:{ protocol:'https:', host:'x', hash:'' }, performance:{ now:() => Date.now() },

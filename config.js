@@ -30,6 +30,16 @@ window.KP_CONFIG = {
     url: 'https://nominatim.openstreetmap.org',
     email: ''
   },
+  // REGISTER NASLOVOV GURS PREK ADDROVA (neobvezno, privzeto izklopljeno): točka hišnega naslova iz uradnega registra (GURS, CC BY 4.0).
+  // Addrova dobi SAMO besedilo naslova (brez imena, telefona, naloga), samo ko aplikacija računa točko, ne med tipkanjem.
+  // Brez ključa se Addrova nikoli ne pokliče. Vrstni red virov: ročna točka, naslovi.json, lokalni register GURS, Addrova, OpenStreetMap.
+  // Ključ vpiši tukaj (velja za vse naprave) ali v aplikaciji: Nastavitve → Izračun (samo ta naprava). Ključ v konzoli Addrova OBVEZNO omeji
+  // na izvor te strani (»allowed origins«, npr. https://UPORABNIK.github.io). Naslovi pacientov so osebni podatki: pred uporabo preveri s pooblaščencem.
+  //   url: ''  → Addrova izklopljen
+  addrova: {
+    url: 'https://api.addrova.com',
+    key: ''
+  },
   // SKENIRANJE NALOGA (razpoznava besedila s fotografije ali PDF-skena). Poteka v tej napravi, v izoliranem okvirju (ocr/ocr.html); slika se nikamor ne pošlje in se ne shrani.
   // Program Tesseract.js (odprtokoden) in slovenski jezikovni model se ob prvi uporabi naložita s spodnjih naslovov (jsDelivr, projectnaptha) in ostaneta v predpomnilniku brskalnika.
   // Prilepljeno besedilo (iPhone: Kamera → Skeniraj besedilo) deluje tudi brez tega. Lastna kopija: datoteke položi v ocr/vendor/ in kazalce spremeni (glej NAVODILA.md 11.10).
@@ -38,7 +48,11 @@ window.KP_CONFIG = {
     on: true,
     lib: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
     lang: 'slv',
-    langPath: '', workerPath: '', corePath: ''      // prazno = privzete lokacije knjižnice; lastna kopija: npr. 'ocr/vendor/lang', 'ocr/vendor/worker.min.js', 'ocr/vendor/core'
+    langPath: '', workerPath: '', corePath: '',     // prazno = privzete lokacije knjižnice; lastna kopija: npr. 'ocr/vendor/lang', 'ocr/vendor/worker.min.js', 'ocr/vendor/core'
+    // NEOBVEZNO, PRIVZETO IZKLOPLJENO: branje ROKOPISA s strani papirne knjige v oblaku (Google Cloud Vision). Tesseract v telefonu rokopisa ne prebere.
+    // Če vpišeš ključ, se FOTOGRAFIJA STRANI (imena, naslovi, telefoni pacientov) POŠLJE GOOGLU. Uporabi samo z odobritvijo vodstva in pooblaščenca za varstvo podatkov (NAVODILA.md 0.2 in 11.10).
+    // Ključ OBVEZNO omeji na »HTTP referrer« (naslov te strani) in samo na »Cloud Vision API«. Prazen ključ = vse ostane v napravi. Velja samo za strani knjige, ne za naloge.
+    cloud: { key: '', endpoint: 'https://eu-vision.googleapis.com', lang: 'sl' }
   },
   // NEOBVEZNO: NATANČNA KILOMETRINA Z GOOGLOM (Google Zemljevidi, Routes API; plačljivo, če ključ vneseš). Kilometrina prevoza = razdalja OD → DO po najboljši poti.
   // Google dobi SAMO besedilo naslova OD in DO (brez imen, telefonov, nalogov). Naslovi pacientov so osebni podatki:
@@ -60,9 +74,9 @@ window.KP_CONFIG = {
     maxZoom: 19
   },
   firebase: {
-    apiKey: 'AIzaSyBngMXDNufv2cJ4_F07AFWxYxuVt5Lv9VI',
-    authDomain: 'knjiga-prevozov-53d24.firebaseapp.com',
-    projectId: 'knjiga-prevozov-53d24',
-    appId: '1:324547580975:web:fb9c6c452d130925dd22da'
+    apiKey: 'VSTAVI-API-KEY',
+    authDomain: 'VSTAVI-PROJECT-ID.firebaseapp.com',
+    projectId: 'VSTAVI-PROJECT-ID',
+    appId: 'VSTAVI-APP-ID'
   }
 };

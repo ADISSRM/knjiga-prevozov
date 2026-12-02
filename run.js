@@ -2,9 +2,9 @@
 /* Preizkusi cestnega usmerjanja in planerja. Zagon: node tests/run.js  (Node 18+, brez omrežja, brez namestitve paketov)
    Strežnik OSRM je posnetek dokumentiranega API-ja (tests/mock-osrm.js). Prava povezava: v aplikaciji Nastavitve → Planiranje → »Preveri cestne podatke«. */
 const vm = require('vm'), assert = require('assert'), path = require('path');
-const { load } = require('./load.js'), { createMock } = require('./mock-osrm.js'), { createGoogleMock } = require('./mock-google.js'), { createNominatimMock } = require('./mock-nominatim.js');
+const { load } = require('./load.js'), { createMock } = require('./mock-osrm.js'), { createGoogleMock } = require('./mock-google.js'), { createNominatimMock } = require('./mock-nominatim.js'), { createAddrovaMock } = require('./mock-addrova.js');
 const SRC = path.join(__dirname, '..', 'src') + path.sep;
-const FILES = ['20-data.js', '30-core.js', '35-db.js', '37-geocode.js', '38-routing.js', '39-google.js', '40-planner.js', '45-pacienti.js', '46-nalogscan.js', '47-nalogprint.js', '48-bookprint.js', '49-bookscan.js', '54-quick.js', '58-placeui.js'].map(f => SRC + f);
+const FILES = ['20-data.js', '30-core.js', '35-db.js', '37-geocode.js', '38-routing.js', '39-google.js', '40-planner.js', '45-pacienti.js', '46-nalogscan.js', '47-nalogprint.js', '48-bookprint.js', '49-bookscan.js', '54-quick.js', '58-placeui.js', '59-gurs.js'].map(f => SRC + f);
 const URLS = { url:'https://osrm.test', fallback:['https://osrm2.test'] };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const DATE = '2026-11-10';   // torek
@@ -13,12 +13,13 @@ function boot(o = {}){
   const mock = createMock(o.mock || {});
   const gm = createGoogleMock(o.gmock || {});
   const nm = createNominatimMock(o.nmock || {});
-  const ctx = load(FILES, { config:{ routing:o.routing || URLS, google:o.google, geocode:o.geocode || { url:'https://nominatim.test' } }, mem:o.mem, fetch:mock.fetch });
-  ctx.__mock = mock.fetch; ctx.__gmock = gm.fetch; ctx.__nmock = nm.fetch;
+  const am = createAddrovaMock(o.amock || {});
+  const ctx = load(FILES, { config:{ routing:o.routing || URLS, google:o.google, geocode:o.geocode || { url:'https://nominatim.test' }, addrova:o.addrova }, mem:o.mem, fetch:mock.fetch });
+  ctx.__mock = mock.fetch; ctx.__gmock = gm.fetch; ctx.__nmock = nm.fetch; ctx.__amock = am.fetch;
   const ev = code => vm.runInContext(code, ctx);
   const js = code => JSON.parse(ev('JSON.stringify(' + code + ')'));
-  ev('ROUTE.fetch = __mock; ROUTE.gap = 0; GOOGLE.fetch = __gmock; GOOGLE.minGap = 0; GEOC.fetch = __nmock; GEOC.minGap = 0; S = defaultState(); normalizeState();');
-  return { ctx, ev, js, mock, gm, nm };
+  ev('ROUTE.fetch = __mock; ROUTE.gap = 0; GOOGLE.fetch = __gmock; GOOGLE.minGap = 0; GEOC.fetch = __nmock; GEOC.minGap = 0; ADDROVA.fetch = __amock; (() => { const m = new Map(); GURS.setStore({ get:async k => m.get(k), set:async (k, v) => { m.set(k, v); }, del:async k => { m.delete(k); } }); globalThis.__gkv = m; })(); S = defaultState(); normalizeState();');
+  return { ctx, ev, js, mock, gm, nm, am };
 }
 const VEH = [
   { id:'v04', name:'Avto 04', tip:'sanitetno', ns:'redna', sede:3, leze:1, utila:0, skupaj:4, sedeMax:3, lezeMax:1, utilaMax:0, skupajMax:4, aktiv:true },
@@ -1478,6 +1479,239 @@ test('naslovi.json: uvoz datoteke doda k obstoječim naslovom (CSV jih nadomesti
   t.ctx.__f = mk('{ ni json'); await t.ev(`importAddrFile(__f)`); assert.ok(t.js(`UI.addrMsg.err`), 'napaka se pokaže, naslovi ostanejo');
   assert.strictEqual(t.js(`JSON.parse(store.get('kp.addr')).length`), 2);
   t.ctx.__f = mk('[]'); await t.ev(`importAddrFile(__f)`); assert.ok(t.js(`UI.addrMsg.err`));
+});
+
+
+/* ------------------------------------------------------------------ v2_13: register naslovov GURS + Addrova */
+const { d96Fwd, meridianArc, GROWS, gursCsv } = require('./gurs-fixture.js');
+test('GURS: pretvorba D96/TM (EPSG:3794) → WGS84 (EPSG:4326) je pravilna (neodvisna Krügerjeva vrsta, numerični poldnevnik, krog tja in nazaj)', () => {
+  const t = boot();
+  const inv = (E, N) => t.js(`d96ToWgs84(${E}, ${N})`);
+  // 1) srednji poldnevnik: E = 500000 → lon = 15° natančno; N = 0,9999 · dolžina poldnevnika − 5.000.000 (poldnevnik izračunan neodvisno z integracijo)
+  for (const lat of [45.45, 45.8, 46.0, 46.3, 46.85]){
+    const N = 0.9999 * meridianArc(lat) - 5000000, r = inv(500000, N);
+    assert.ok(Math.abs(r.lon - 15) < 1e-9 && Math.abs(r.lat - lat) < 1e-8, `srednji poldnevnik pri ${lat}: ${r.lat}, ${r.lon}`);
+  }
+  // 2) dva neodvisna algoritma se ujemata (< 1 mm ≈ 1e-8°) na vsej Sloveniji
+  let worst = 0;
+  for (let la = 45.4; la <= 46.9; la += 0.05) for (let lo = 13.3; lo <= 16.6; lo += 0.1){
+    const f = d96Fwd(la, lo), r = inv(f.E, f.N); worst = Math.max(worst, Math.abs(r.lat - la), Math.abs(r.lon - lo));
+  }
+  assert.ok(worst < 1e-8, 'največja razlika ' + worst + '°');
+  // 3) znana območja: Ljubljana (E ≈ 462 km, N ≈ 101 km), obseg D96/TM za Slovenijo, Brežice ≈ (45,9° N, 15,6° E)
+  const lj = inv(462000, 101000); assert.ok(Math.abs(lj.lat - 46.05) < 0.02 && Math.abs(lj.lon - 14.5) < 0.03, JSON.stringify(lj));
+  const f = d96Fwd(45.9061, 15.5948); assert.ok(f.E > 540000 && f.E < 555000 && f.N > 80000 && f.N < 90000, JSON.stringify(f));
+});
+const gboot = async (o = {}) => { const t = boot(o); t.ctx.__csv = o.csv || gursCsv(); const r = await t.ev(`GURS.importText(__csv${o.obcs ? ', { obcs:' + JSON.stringify(o.obcs) + ' }' : ''})`); t.imp = r; return t; };
+test('GURS: uvoz CSV (D96/TM, decimalna vejica) filtrira občine, pretvori koordinate (< 0,5 m) in shrani', async () => {
+  const t = await gboot();
+  assert.ok(t.imp.ok, t.imp.msg); assert.strictEqual(t.imp.n, GROWS.length - 1, 'Ljubljana ni na privzetem seznamu občin'); assert.ok(/preskočenih 1 drugih občin/.test(t.imp.msg), t.imp.msg);
+  const h = t.js(`GURS.lookup('Cesta prvih borcev 18, Brežice')`), dm = (a, b, c, d) => Math.hypot((a - c) * 111000, (b - d) * 77000);
+  assert.ok(h && dm(h.lat, h.lon, 45.90612, 15.59485) < 0.5, JSON.stringify(h));
+  assert.strictEqual(t.js(`GURS.lookup('Slovenska cesta 10, Ljubljana')`), null, 'neuvožena občina');
+  assert.strictEqual(t.js(`__gkv.get('rows').rows.length`), GROWS.length - 1, 'shranjeno v trajni pomnilnik (IndexedDB v brskalniku)');
+  const all = await t.ev(`GURS.importText(__csv, { obcs:[] })`); assert.strictEqual(all.n, GROWS.length, 'prazen seznam občin = vse');
+});
+test('GURS: uvoz GeoJSON (OGC API / WFS), koordinate v D96/TM ali WGS84, ter lastni gurs.json; slabe vrstice se preštejejo', async () => {
+  const t = boot(), mk = (props, geom) => ({ type:'Feature', properties:props, geometry:geom ? { type:'Point', coordinates:geom } : null });
+  const f1 = d96Fwd(45.90612, 15.59485), f2 = d96Fwd(45.907, 15.599);
+  const gj = { type:'FeatureCollection', features:[
+    mk({ OBCINA_NAZIV:'Brežice', NASELJE_NAZIV:'Brežice', ULICA_NAZIV:'Cesta prvih borcev', HS_STEVILKA:18, HS_DODATEK:null, E:f1.E, N:f1.N }),
+    mk({ OBCINA_NAZIV:'Brežice', NASELJE_NAZIV:'Brežice', ULICA_NAZIV:'Černelčeva cesta', HS_STEVILKA:8, HS_DODATEK:'' }, [f2.E, f2.N]),            // samo geometrija v D96
+    mk({ OBCINA_NAZIV:'Brežice', NASELJE_NAZIV:'Dobova', ULICA_NAZIV:null, HS_STEVILKA:25, HS_DODATEK:'' }, [15.65722, 45.89912]),                 // samo geometrija v WGS84 (lon, lat)
+    mk({ OBCINA_NAZIV:'Brežice', NASELJE_NAZIV:'Brežice', ULICA_NAZIV:'Brez točke', HS_STEVILKA:1 }),
+    mk({ OBCINA_NAZIV:'Brežice', NASELJE_NAZIV:'Brežice', ULICA_NAZIV:'Slaba številka', HS_STEVILKA:'x', E:f1.E, N:f1.N })] };
+  t.ctx.__csv = JSON.stringify(gj);
+  const r = await t.ev(`GURS.importText(__csv)`); assert.ok(r.ok && r.n === 3, r.msg); assert.ok(/2 vrstic brez veljavne/.test(r.msg), r.msg);
+  assert.ok(t.js(`GURS.lookup('Černelčeva cesta 8, Brežice')`).lat > 45.9069 && t.js(`GURS.lookup('Dobova 25')`).lon === 15.65722);
+  const ex = t.js(`GURS.exportJson()`); assert.strictEqual(ex.v, 1); assert.strictEqual(ex.rows.length, 3);
+  const t2 = boot(); t2.ctx.__csv = JSON.stringify(ex); const r2 = await t2.ev(`GURS.importText(__csv)`);
+  assert.ok(r2.ok && r2.n === 3 && t2.js(`GURS.lookup('Dobova 25')`).label === 'Dobova 25', 'gurs.json se da znova uvoziti');
+  t2.ctx.__csv = 'ime;kraj\nx;y'; const bad = await t2.ev(`GURS.importText(__csv)`); assert.ok(!bad.ok && /Manjkajo stolpci/.test(bad.msg), bad.msg);
+  t2.ctx.__csv = JSON.stringify({ features:[] }); assert.ok(!(await t2.ev(`GURS.importText(__csv)`)).ok);
+  assert.strictEqual(t2.js(`GURS.count()`), 3, 'neuspel uvoz ne uniči obstoječih podatkov');
+});
+test('GURS: iskanje po ulici/naselju + hišni številki (+ dodatek), brez diakritik, z občino/krajem, dvoumnosti se ne ugibajo', async () => {
+  const t = await gboot(), L = s => t.js(`(() => { const h = GURS.lookup(${JSON.stringify(s)}); return h && h.label; })()`);
+  assert.strictEqual(L('Cesta prvih borcev 18, Brežice'), 'Cesta prvih borcev 18, Brežice', 'L ' + 'Cesta prvih borcev 18, Brežice');
+  assert.strictEqual(L('cesta prvih borcev 18'), 'Cesta prvih borcev 18, Brežice', 'brez kraja: domača občina');
+  assert.strictEqual(L('CERNELCEVA CESTA 8, 8250 Brezice'), 'Černelčeva cesta 8, Brežice', 'brez šumnikov, poštna številka');
+  assert.strictEqual(L('Černelčeva cesta 15a'), 'Černelčeva cesta 15a, Brežice', 'L ' + 'Černelčeva cesta 15a'); assert.strictEqual(L('Černelčeva cesta 15 a, Brežice'), 'Černelčeva cesta 15a, Brežice', 'L ' + 'Černelčeva cesta 15 a, Brežice');
+  assert.strictEqual(L('Černelčeva cesta 15'), 'Černelčeva cesta 15, Brežice', 'točna hišna številka brez dodatka');
+  assert.strictEqual(L('Černelčeva cesta 16'), null, 'te številke ni: ne ugibaj sosednje');
+  assert.strictEqual(L('Černelčeva cesta'), null, 'L ' + 'Černelčeva cesta'); assert.strictEqual(L('Brežice'), null, 'L ' + 'Brežice');
+  assert.strictEqual(L('Dobova 25'), 'Dobova 25', 'L ' + 'Dobova 25'); assert.strictEqual(L('dobova 25 b'), 'Dobova 25b', 'L ' + 'dobova 25 b'); assert.strictEqual(L('Dobova 26'), null, 'L ' + 'Dobova 26');
+  assert.strictEqual(L('Cankarjeva ulica 5'), 'Cankarjeva ulica 5, Brežice', 'enako ime ulice v Brežicah in Krškem: brez kraja velja domača občina');
+  assert.strictEqual(L('Cankarjeva ulica 5, Krško'), 'Cankarjeva ulica 5, Krško', 'L ' + 'Cankarjeva ulica 5, Krško');
+  assert.strictEqual(L('Šolska ulica 3'), null, 'ista ulica v dveh naseljih domače občine: ne ugibaj');
+  assert.strictEqual(L('Šolska ulica 3, Dobova'), 'Šolska ulica 3, Dobova', 'L ' + 'Šolska ulica 3, Dobova'); assert.strictEqual(L('Šolska ulica 3, Brežice'), 'Šolska ulica 3, Brežice', 'L ' + 'Šolska ulica 3, Brežice');
+  assert.strictEqual(L('Cankarjeva ulica 5, Dobova'), null, 'kraj ni v registru za to ulico');
+  assert.strictEqual(L('Ulica 11. novembra 5, Brežice'), 'Ulica 11. novembra 5, Brežice', 'številka s piko je del imena ulice');
+  assert.strictEqual(L('SB Brežice, Černelčeva cesta 15, 8250 Brežice'), 'Černelčeva cesta 15, Brežice', 'ime ustanove pred naslovom');
+});
+test('GURS: samodokončanje: točno ujemanje hišne številke je prvo, brez diakritik; naslovi.json ostane pred GURS', async () => {
+  const t = await gboot(), S_ = (raw, kind = 'from') => t.js(`suggestions(${JSON.stringify(kind)}, ${JSON.stringify(raw)}).map(x => ({ l:x.label, s:x.sub }))`);
+  let r = S_('cernelceva 8'); assert.deepStrictEqual(r[0], { l:'Černelčeva cesta 8, Brežice', s:'GURS Register naslovov' }, JSON.stringify(r.slice(0, 3)));
+  r = S_('černelčeva cesta 1'); assert.ok(['Černelčeva cesta 15, Brežice', 'Černelčeva cesta 17, Brežice'].every(l => r.some(x => x.l === l)), 'začetnica številke: ' + JSON.stringify(r.slice(0, 4)));
+  r = S_('cesta prvih borcev 18a'); assert.ok(!r.some(x => x.s === 'GURS Register naslovov' && /18a/.test(x.l)), 'neobstoječega dodatka ne predlaga');
+  r = S_('dobova 25'); assert.strictEqual(r[0].l, 'Dobova 25'); assert.strictEqual(r[0].s, 'GURS Register naslovov', 'točna številka pred ostalimi predlogi');
+  r = S_('černelčeva'); assert.ok(r.some(x => x.l === 'Černelčeva cesta …'), 'ulica brez številke');
+  t.ev(`store.set('kp.addr', JSON.stringify([['Černelčeva cesta 8, Brežice', 45.9, 15.6]])); loadAddr();`);
+  r = S_('černelčeva cesta 8'); assert.strictEqual(r.filter(x => x.l === 'Černelčeva cesta 8, Brežice').length, 1); assert.strictEqual(r.find(x => x.l === 'Černelčeva cesta 8, Brežice').s, 'naslov (uvoz)', 'ročno preverjen naslov ima prednost pred GURS');
+});
+test('GURS: geo() – naslovi.json (ročno preverjeno) ima prednost pred GURS, GURS pred središčem naselja; ročni popravek pred vsem', async () => {
+  const t = await gboot(), G = s => t.js(`(() => { const g = geo(${JSON.stringify(s)}); return { kind:g.kind, lat:g.lat, lon:g.lon, src:g.src || '', label:g.label }; })()`);
+  let g = G('Černelčeva cesta 15, Brežice'); assert.strictEqual(g.kind, 'addr'); assert.strictEqual(g.src, 'gurs'); assert.strictEqual(g.lat, 45.9078);
+  t.ev(`store.set('kp.addr', JSON.stringify([['Černelčeva cesta 15, Brežice', 45.5, 15.5]])); loadAddr();`);
+  g = G('Černelčeva cesta 15, Brežice'); assert.deepStrictEqual([g.lat, g.lon, g.src], [45.5, 15.5, ''], 'naslovi.json je pred GURS');
+  g = G('Dobova 99'); assert.strictEqual(g.kind, 'naselje', 'ni v GURS: kot prej središče naselja');
+  const r = await t.ev(`(async () => { S.geoFix = { [GEOC.key('Cesta prvih borcev 18, Brežice')]:[45.7, 15.7, 'x'] }; return GEOC.resolve('Cesta prvih borcev 18, Brežice'); })()`);
+  assert.deepStrictEqual([r.lat, r.prec, r.src], [45.7, 'rocno', 'rocno'], 'ročni popravek ima vedno prednost');
+  const r2 = await t.ev(`GEOC.resolve('Cesta prvih borcev 20, Brežice')`); assert.deepStrictEqual([r2.src, r2.prec, r2.lat], ['gurs', 'hisna', 45.9064]);
+  assert.strictEqual(t.nm.log.length, 0, 'brez omrežja: Nominatim se ni klical'); assert.strictEqual(t.am.log.length, 0);
+});
+test('GURS: kilometrina in razpored uporabita točko iz GURS (ROUTE.exact z natančnima točkama, brez Nominatima)', async () => {
+  const t = await gboot();
+  const r = await t.ev(`(async () => { const a = await GEOC.resolve('Cesta prvih borcev 18, Brežice'), b = await GEOC.resolve('Dobova 25'); const x = await ROUTE.exact(a, b); return { a, b, km:x.km, min:x.min }; })()`);
+  assert.ok(r.km > 0 && r.min > 0 && r.a.src === 'gurs' && r.b.src === 'gurs', JSON.stringify(r)); assert.strictEqual(t.nm.log.length, 0);
+  const wp = t.js(`(() => { const p = ridePt({ from:'Cesta prvih borcev 18, Brežice', to:'SB Brežice', time:'08:00', gf:null, gt:null }, 'from'); return { lat:p.lat, lon:p.lon, kind:p.kind }; })()`);
+  assert.deepStrictEqual([wp.lat, wp.lon], [45.90612, 15.59485], 'planer: točka naslova iz GURS, ne središče naselja');
+});
+test('GURS: shranjevanje, ponovno nalaganje (init), skupna datoteka gurs.json in lokalni uvoz si ne nasprotujeta; izbris', async () => {
+  const t = await gboot({ obcs:['Brežice'] });
+  assert.strictEqual(t.imp.n, 15); assert.strictEqual(t.js(`GURS.info().nLocal`), 15);
+  const kv = t.js(`GURS.pack([{ o:'Brežice', n:'Brežice', u:'Cesta prvih borcev', h:'18', d:'', lat:45.93, lon:15.57, p:'8250' }, { o:'Brežice', n:'Brežice', u:'Cesta prvih borcev', h:'99', d:'', lat:45.95, lon:15.55, p:'8250' }])`);
+  t.ctx.__sh = kv; t.ev(`GURS.fetchShared = async () => GURS.unpack(__sh)`);
+  await t.ev(`GURS.init()`);
+  assert.strictEqual(t.js(`GURS.info().nShared`), 2); assert.strictEqual(t.js(`GURS.lookup('Cesta prvih borcev 99, Brežice').lat`), 45.95, 'iz skupne datoteke');
+  assert.strictEqual(t.js(`GURS.lookup('Cesta prvih borcev 18, Brežice').lat`), 45.90612, 'lokalni uvoz je novejši od skupne datoteke');
+  await t.ev(`GURS.clear()`); assert.strictEqual(t.js(`GURS.info().nLocal`), 0); assert.strictEqual(t.js(`GURS.lookup('Cesta prvih borcev 18, Brežice').lat`), 45.93, 'ostane skupna datoteka');
+  assert.strictEqual(t.js(`__gkv.has('rows')`), false);
+  const t3 = boot(); t3.ev(`GURS.fetchShared = async () => { throw new Error('404'); }`); await t3.ev(`GURS.init()`); assert.strictEqual(t3.js(`GURS.count()`), 0, 'brez datotek app dela kot prej');
+});
+test('GURS: točke ustanov in klinik (postaja) iz GURS; ročna točka, točka iz naslovi.json in iskanje v OSM ne trčijo', async () => {
+  const t = await gboot(); t.ev(`globalThis.UI = {}; toast = () => {}; rerender = () => {}; audit = () => {};`);
+  let r = t.js(`addrToPlaces({ over:false })`); assert.ok(r.found >= 2, JSON.stringify(r));
+  assert.deepStrictEqual(t.js(`pgOf('ZD Brežice')`).slice(0, 3), [45.90702, 15.59902, 'hisna']); assert.ok(/^GURS: /.test(t.js(`pgOf('ZD Brežice')[4]`)));
+  assert.deepStrictEqual(t.js(`pgOf('SB Brežice')`).slice(0, 3), [45.9078, 15.6004, 'hisna']);
+  // ročna točka ostane, točka iz datoteke ostane, najdena v OSM se zamenja
+  t.ev(`S.placeGeo['ZD Brežice'] = [45.8, 15.5, 'rocno', 'x', 'ročno izbrano']; S.placeGeo['SB Brežice'] = [45.88, 15.58, 'hisna', 'x', 'naslovi.json: Černelčeva cesta 15, Brežice'];`);
+  t.ev(`addrToPlaces({ over:true })`);
+  assert.deepStrictEqual(t.js(`pgOf('ZD Brežice')`).slice(0, 3), [45.8, 15.5, 'rocno']); assert.deepStrictEqual(t.js(`pgOf('SB Brežice')`).slice(0, 2), [45.88, 15.58]);
+  t.ev(`S.placeGeo['SB Brežice'] = [45.89, 15.57, 'hisna', 'x', 'Cesta, Brežice (OSM)'];`); t.ev(`addrToPlaces({ over:true })`);
+  assert.deepStrictEqual(t.js(`pgOf('SB Brežice')`).slice(0, 2), [45.9078, 15.6004], 'GURS je boljši od iskanja v OSM');
+  // »Poišči vse znova« z iskanjem po omrežju ne prepiše točke iz GURS
+  await t.ev(`PGEO.run({ force:true })`);
+  assert.deepStrictEqual(t.js(`pgOf('SB Brežice')`).slice(0, 2), [45.9078, 15.6004]); assert.ok(/^GURS: /.test(t.js(`pgOf('SB Brežice')[4]`)));
+  assert.strictEqual(t.js(`isProtectedGeo(pgOf('SB Brežice'))`), true);
+});
+test('GURS: datoteko registra naloži tudi pot »naslovi.json na Klinikah« (samodejno prepoznavanje), CSV GURS ne gre skozi stari uvoz', async () => {
+  const t = boot(); t.ev(`globalThis.UI = {}; toast = () => {}; rerender = () => {}; audit = () => {};`);
+  const txt = gursCsv(); t.ctx.__f = { size:txt.length, slice:() => ({ text: async () => txt.slice(0, 4096) }), text: async () => txt, arrayBuffer: async () => { const b = Buffer.from(txt, 'utf8'); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); } };
+  await t.ev(`importAddrFile(__f)`);
+  const m = t.js(`UI.gursMsg`); assert.ok(m && !m.err && /Prebranih \d+ naslovov/.test(m.t), JSON.stringify(m));
+  assert.ok(t.js(`GURS.count()`) > 10); assert.strictEqual(t.js(`ADDR.list.length`), 0, 'stari uvoz (kp.addr) se ne dotakne');
+  assert.deepStrictEqual(t.js(`pgOf('ZD Brežice')`).slice(0, 2), [45.90702, 15.59902], 'ustanove takoj dobijo točko');
+  t.ctx.__f = { size:5, slice:() => ({ text: async () => 'OBCINA_NAZIV;x' }), arrayBuffer: async () => Buffer.from('OBCINA_NAZIV;x').buffer }; await t.ev(`importAddrFile(__f)`); assert.ok(t.js(`UI.gursMsg.err`), 'napaka se pokaže');
+  assert.ok(t.js(`GURS.count()`) > 10, 'obstoječi podatki ostanejo');
+});
+
+const AKEY = 'test-key-1234567890', ACFG = { url:'https://api.addrova.com', key:AKEY };
+test('Addrova: zahtevek po dokumentaciji (POST /v1/geocode, X-API-Key, samo besedilo naslova), rooftop → hišna številka', async () => {
+  const t = boot({ addrova:ACFG });
+  const r = await t.ev(`ADDROVA.find('Cesta prvih borcev 18, Brežice')`);
+  assert.deepStrictEqual([r.prec, r.lat, r.lon, r.src], ['hisna', 45.90612, 15.59485, 'addrova']);
+  const q = t.am.log[0]; assert.strictEqual(q.url, 'https://api.addrova.com/v1/geocode'); assert.strictEqual(q.method, 'POST');
+  assert.strictEqual(q.headers['X-API-Key'], AKEY); assert.strictEqual(q.headers['Content-Type'], 'application/json');
+  assert.deepStrictEqual(q.body, { q:'Cesta prvih borcev 18, Brežice', country:'SI', limit:3 }, 'samo besedilo naslova, brez imena/telefona');
+  assert.strictEqual(q.init.credentials, 'omit'); assert.strictEqual(q.init.referrerPolicy, 'no-referrer');
+  await t.ev(`ADDROVA.find('Cesta prvih borcev 18, Brežice')`); assert.strictEqual(t.am.log.length, 1, 'ponovitev iz pomnilnika seje');
+  assert.ok(/GURS/.test(t.js(`ADDROVA.info().attr`)), 'pripis iz odgovora');
+});
+test('Addrova: natančnost – street → ulica, centroid se zavrže, neujemanje hišne številke in nizka zanesljivost znižata natančnost, tuji/napačni zadetki se zavržejo', async () => {
+  const t = boot({ addrova:ACFG }), F = (q, o = {}) => t.ev(`ADDROVA.find(${JSON.stringify(q)}, ${JSON.stringify(o)})`);
+  let r = await F('Tuji dol 3, Brežice'); assert.strictEqual(r.prec, 'ulica'); assert.ok(r.warn);
+  assert.strictEqual(await F('Mostec 4'), null, 'središče kraja ni točka naslova');
+  r = await F('Selska cesta 12, Brežice'); assert.strictEqual(r.prec, 'ulica', 'Addrova vrne hišno številko 14, ne 12: točka je samo na ulici'); assert.ok(/ne ujema/.test(r.warn));
+  r = await F('Nejasna ulica 9, Brežice'); assert.strictEqual(r.prec, 'nejasno');
+  r = await F('Brez kraja 5', { noPlace:true }); assert.strictEqual(r.prec, 'nejasno', 'kraj ni naveden in zanesljivost ni visoka'); r = await F('Visoka 7', { noPlace:true }); assert.strictEqual(r.prec, 'hisna');
+  assert.strictEqual(await F('Zunaj 1'), null, 'izven Slovenije');
+  assert.strictEqual(await F('Prešernova 5', { cen:{ lat:45.9, lon:15.6 }, maxOff:9 }), null, 'zadetek v drugem kraju (Maribor) se zavrže');
+  assert.strictEqual((await F('Zaloška cesta 7, Ljubljana', { near:{ lat:46.05, lon:14.52 }, maxKm:7 })).prec, 'hisna');
+  assert.strictEqual(await F('Zaloška cesta 7, Ljubljana', { near:{ lat:45.9, lon:15.6 }, maxKm:7 }), null, 'predaleč od ustanove');
+});
+test('Addrova: ključ, izklop, napake (401, kvota, omejitev, izpad) – nikoli brez ključa; po napaki aplikacija nadaljuje z naslednjim virom', async () => {
+  let t = boot(); assert.strictEqual(t.js(`ADDROVA.enabled()`), false); let e = await t.ev(`ADDROVA.find('Dobova 25').catch(e => e.code)`); assert.ok(e, 'brez ključa napaka'); assert.strictEqual(t.am.log.length, 0, 'brez ključa se ne pokliče nikoli');
+  t = boot({ addrova:ACFG }); t.ev(`S.settings.geocode = { on:true, auto:true, addrova:false }`); assert.strictEqual(t.js(`ADDROVA.enabled()`), false); assert.strictEqual(t.js(`GEOC.enabled()`), true);
+  t.ev(`S.settings.geocode = { on:true, auto:true }`); t.ev(`store.set('kp.akey', 'lokalni-kljuc-99999')`); assert.strictEqual(t.js(`ADDROVA.info().keyLocal`), true);
+  t = boot({ addrova:{ url:'https://api.addrova.com', key:'napacen-kljuc-12345' } }); e = await t.ev(`ADDROVA.find('Dobova 25').catch(e => e.code)`); assert.strictEqual(e, 'auth'); assert.strictEqual(t.js(`ADDROVA.usable()`), false);
+  assert.ok(/zavrnil/.test(t.js(`ADDROVA.info().dead`)), 'ključ zavrnjen'); assert.strictEqual(t.am.log.length, 1);
+  t = boot({ addrova:ACFG, amock:{ fail:'quota' } }); e = await t.ev(`ADDROVA.find('Dobova 25').catch(e => e.code)`); assert.strictEqual(e, 'limit'); assert.ok(t.js(`ADDROVA.info().cooling`) > 3500000, 'kvota: počitek ~1 h');
+  t = boot({ addrova:ACFG, amock:{ fail:'rate' } }); await t.ev(`ADDROVA.find('Dobova 25').catch(e => e.code)`); const c = t.js(`ADDROVA.info().cooling`); assert.ok(c >= 6500 && c < 9000, 'Retry-After 7 s: ' + c);
+  t = boot({ addrova:ACFG, amock:{ fail:'throw' } }); await t.ev(`ADDROVA.find('Dobova 25').catch(() => 0)`); assert.ok(/Brez povezave/.test(t.js(`ADDROVA.info().err`))); await t.ev(`ADDROVA.find('Dobova 26').catch(() => 0)`);
+  assert.ok(t.js(`ADDROVA.info().cooling`) > 50000, 'po dveh izpadih 60 s počitka (nobenih nepotrebnih zahtevkov)');
+  t = boot({ addrova:ACFG, amock:{ fail:503 } }); e = await t.ev(`ADDROVA.find('Dobova 25').catch(e => e.code)`); assert.strictEqual(e, 'net');
+  t = boot({ addrova:ACFG, amock:{ fail:400 } }); assert.strictEqual(await t.ev(`ADDROVA.find('Dobova 25')`), null, '400 = ni rezultata, ne napaka');
+});
+test('Addrova: GEOC.resolve – najprej Addrova, nato OSM; ko Addrova odpove, OSM; samo ulica pri Addrova + hišna številka v OSM; samo Addrova brez Nominatima', async () => {
+  let t = boot({ addrova:ACFG });
+  let r = await t.ev(`GEOC.resolve('Dobova 25')`); assert.deepStrictEqual([r.src, r.prec, r.lat], ['addrova', 'hisna', 45.89912]); assert.strictEqual(t.nm.log.length, 0, 'natančen zadetek Addrova: OSM se ne kliče');
+  t = boot({ addrova:ACFG }); r = await t.ev(`GEOC.resolve('Dobova 30')`);       // Addrova ga ne pozna → OSM
+  assert.strictEqual(r.src, 'osm'); assert.strictEqual(t.am.log.length, 1); assert.strictEqual(t.nm.log.length >= 1, true);
+  t = boot({ addrova:ACFG, amock:{ fail:'throw' } }); r = await t.ev(`GEOC.resolve('Dobova 30')`); assert.strictEqual(r.src, 'osm', 'izpad Addrova ne ustavi izračuna');
+  t = boot({ addrova:ACFG, amock:{ fail:'quota' } }); r = await t.ev(`GEOC.resolve('Dobova 30')`); assert.strictEqual(r.src, 'osm');
+  t = boot({ addrova:ACFG }); r = await t.ev(`GEOC.resolve('Dobova 99')`);     // OSM ima samo ulico, Addrova nič: ostane OSM (ulica)
+  assert.strictEqual(r.prec, 'ulica');
+  t = boot({ addrova:ACFG, geocode:{ url:'' } }); assert.strictEqual(t.js(`GEOC.enabled()`), true, 'samo Addrova je dovolj za iskanje');
+  r = await t.ev(`GEOC.resolve('Dobova 25')`); assert.strictEqual(r.src, 'addrova'); assert.strictEqual(t.nm.log.length, 0);
+  const err = await t.ev(`GEOC.resolve('Dobova 30').then(() => 'ok', e => e.code)`); assert.ok(err, 'neznan naslov brez drugega vira: napaka, ne ugibanje');
+  t = boot({ addrova:ACFG, amock:{ fail:'throw' }, geocode:{ url:'' } }); const e2 = await t.ev(`GEOC.resolve('Dobova 25').then(() => 'ok', e => e.code)`); assert.strictEqual(e2, 'net', 'Addrova edini vir in izpad: jasna napaka');
+});
+test('Addrova: ročni popravek, uvoženi naslovi in GURS imajo prednost (Addrova se sploh ne pokliče); točka pacienta se shrani z virom', async () => {
+  const t = await gboot({ addrova:ACFG });
+  assert.strictEqual((await t.ev(`GEOC.resolve('Cesta prvih borcev 18, Brežice')`)).src, 'gurs');
+  t.ev(`S.geoFix = { [GEOC.key('Dobova 25')]:[45.7, 15.7, 'x'] }`); assert.strictEqual((await t.ev(`GEOC.resolve('Dobova 25')`)).src, 'rocno');
+  assert.strictEqual(t.am.log.length, 0);
+  const t2 = boot({ addrova:ACFG }); t2.ev(`S.patients = [{ id:'p1', name:'Poskusni Pacient', addr:'Dobova 25' }]`);
+  await t2.ev(`GEOC.resolve('Dobova 25')`); const gc = t2.js(`S.patients[0].gc`); assert.deepStrictEqual([gc.lat, gc.src], [45.89912, 'addrova']);
+  const n = t2.am.log.length; t2.ev(`GEOC.clear()`); const r = await t2.ev(`GEOC.resolve('Dobova 25')`); assert.strictEqual(r.src, 'addrova'); assert.strictEqual(t2.am.log.length, n, 'shranjena točka pacienta: ponovnega klica ni');
+  assert.ok(!JSON.stringify(t2.am.log.map(x => x.body)).includes('Poskusni'), 'ime pacienta ne gre ven');
+});
+test('Addrova: iskanje točke ustanove in zemljevid (placeFind): najprej GURS, nato Addrova, nato OSM; brez podvajanja', async () => {
+  const t = await gboot({ addrova:ACFG });
+  const l = await t.ev(`GEOC.placeFind('Černelčeva cesta 8, Brežice', { lat:45.905, lon:15.589 }, 20)`);
+  assert.ok(/^GURS: /.test(l[0].disp) && l[0].prec === 'hisna', JSON.stringify(l)); assert.ok(t.am.log.length >= 1, 'Addrova je bila vprašana'); assert.ok(!l.some(x => /Addrova/.test(x.disp)), 'ista točka iz Addrova se ne podvoji (< 15 m)');
+  const l2 = await t.ev(`GEOC.placeFind('Zaloška cesta 7, Ljubljana', { lat:46.05, lon:14.52 }, 20)`); assert.ok(l2.some(x => /Addrova/.test(x.disp)));
+  const p = await t.ev(`GEOC.placeSearch('Zaloška cesta 7, Ljubljana', { lat:46.05, lon:14.52 }, 7)`); assert.deepStrictEqual([p.prec, p.lat], ['hisna', 46.05403]); assert.ok(/Addrova \(GURS\)/.test(p.disp));
+  const tn = boot({ addrova:ACFG, amock:{ fail:'throw' } }); const l3 = await tn.ev(`GEOC.placeFind('Zaloška cesta 7, Ljubljana', { lat:46.05, lon:14.52 }, 20)`); assert.ok(Array.isArray(l3), 'izpad Addrova: OSM še vedno odgovori');
+});
+test('Odjava: seja Addrova in iskalni pomnilnik GURS pozabita naslove (ponovno iskanje gre spet na vir)', async () => {
+  const t = await gboot({ addrova:ACFG });
+  await t.ev(`ADDROVA.find('Cesta prvih borcev 18, Brežice')`); await t.ev(`ADDROVA.find('Cesta prvih borcev 18, Brežice')`); assert.strictEqual(t.am.log.length, 1, 'v seji iz pomnilnika');
+  t.js(`GURS.lookup('Dobova 25')`); t.ev(`ADDROVA.forget(); GURS.forgetMemo();`);
+  await t.ev(`ADDROVA.find('Cesta prvih borcev 18, Brežice')`); assert.strictEqual(t.am.log.length, 2, 'po odjavi se naslov ne zadrži v pomnilniku');
+  assert.ok(t.js(`GURS.lookup('Dobova 25')`), 'register ostane (javni podatki)');
+  assert.ok(/ADDROVA\.forget\(\); GURS\.forgetMemo\(\)/.test(require('fs').readFileSync(__dirname + '/../src/60-main.js', 'utf8')), 'odjava kliče pozabi');
+});
+test('Addrova: preizkus povezave poroča jasno (ZD Brežice blizu postaje), napačen ključ in izpad', async () => {
+  let t = boot({ addrova:ACFG }); let r = await t.ev(`ADDROVA.test()`); assert.ok(r.ok && r.d < 3000 && r.prec === 'rooftop', JSON.stringify(r));
+  t = boot({ addrova:{ url:'https://api.addrova.com', key:'napacen-kljuc-12345' } }); r = await t.ev(`ADDROVA.test()`); assert.ok(!r.ok && /zavrnil/.test(r.msg), JSON.stringify(r));
+  t = boot({ addrova:{ url:'https://api.addrova.com' } }); r = await t.ev(`ADDROVA.test()`); assert.ok(!r.ok && /ni vnesen/.test(r.msg));
+  t = boot({ addrova:{ url:'http://api.addrova.com', key:AKEY } }); assert.strictEqual(t.js(`ADDROVA.configured()`), false, 'samo https');
+});
+test('Cestni strežnik: zanesljivost – odpovedan strežnik gre na konec vrste, en sam strežnik se ob prehodni napaki poskusi znova, NoSegment je jasna napaka, enaka pot se ne prenaša dvakrat', async () => {
+  const ok = { code:'Ok', routes:[{ distance:12345, duration:600, geometry:{ coordinates:[[15.59, 45.9], [15.6, 45.91]] } }], waypoints:[{ distance:3 }, { distance:5 }] };
+  const mk = rules => { const log = []; const f = async url => { log.push(String(url)); const r = rules(String(url), log.length); if (r === 'throw') throw new TypeError('Failed to fetch'); return { status:r.status || 200, headers:{ get:() => null }, json: async () => r.json }; }; f.log = log; return f; };
+  let t = boot(); let f = mk(u => u.startsWith('https://osrm.test') ? { status:503, json:{} } : { json:ok }); t.ctx.__f = f; t.ev(`ROUTE.fetch = __f`);
+  let x = await t.ev(`ROUTE.exact({ lat:45.9, lon:15.59, kind:'addr' }, { lat:45.91, lon:15.6, kind:'addr' })`); assert.ok(Math.abs(x.km - 12.345) < 1e-9); assert.deepStrictEqual(f.log.map(u => u.split('/route')[0]), ['https://osrm.test', 'https://osrm2.test']);
+  const nb = f.log.length; await t.ev(`ROUTE.exact({ lat:45.9, lon:15.59, kind:'addr' }, { lat:45.92, lon:15.6, kind:'addr' })`);
+  assert.strictEqual(f.log[nb].split('/route')[0], 'https://osrm2.test', 'drugi zahtevek gre takoj na delujoči strežnik');
+  t = boot({ routing:{ url:'https://osrm.test' } }); let n = 0; f = mk(() => (++n === 1 ? 'throw' : { json:ok })); t.ctx.__f = f; t.ev(`ROUTE.fetch = __f`);
+  x = await t.ev(`ROUTE.exact({ lat:45.9, lon:15.59, kind:'addr' }, { lat:45.91, lon:15.6, kind:'addr' })`); assert.ok(x.km > 12 && f.log.length === 2, 'en strežnik: ponovni poskus ob prehodni napaki');
+  t = boot(); f = mk(() => ({ status:400, json:{ code:'NoSegment', message:'Could not find a matching segment' } })); t.ctx.__f = f; t.ev(`ROUTE.fetch = __f`);
+  const e = await t.ev(`ROUTE.exact({ lat:45.9, lon:15.59, kind:'addr' }, { lat:45.91, lon:15.6, kind:'addr' }).then(() => null, e => ({ code:e.code, m:e.message }))`); assert.strictEqual(e.code, 'noroute'); assert.ok(/predaleč od ceste/.test(e.m), e.m);
+  t = boot(); let live = 0, maxLive = 0; f = async url => { live++; maxLive = Math.max(maxLive, live); await sleep(30); live--; f.log.push(url); return { status:200, headers:{ get:() => null }, json: async () => ok }; }; f.log = []; t.ctx.__f = f; t.ev(`ROUTE.fetch = __f`);
+  const pts = '[{ lat:45.9, lon:15.59, kind:"addr" }, { lat:45.91, lon:15.6, kind:"addr" }]'; await t.ev(`Promise.all([ROUTE.path(${pts}), ROUTE.path(${pts})])`); assert.strictEqual(f.log.length, 1, 'ena pot, en prenos');
 });
 
 /* ------------------------------------------------------------------ zagon */

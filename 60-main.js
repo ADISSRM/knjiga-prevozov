@@ -84,18 +84,7 @@ function onRideField(el){
 }
 
 /* ---------- Naslovi: CSV (WGS84 ali D96/TM), pretvorba koordinat ---------- */
-function d96ToWgs84(E, N){
-  const a = 6378137, f = 1 / 298.257222101, e2 = f * (2 - f), ep2 = e2 / (1 - e2), k0 = 0.9999, lon0 = 15 * Math.PI / 180;
-  const x = E - 500000, y = N + 5000000, M = y / k0;
-  const mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256));
-  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
-  const phi1 = mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * Math.sin(2 * mu) + (21 * e1 ** 2 / 16 - 55 * e1 ** 4 / 32) * Math.sin(4 * mu) + (151 * e1 ** 3 / 96) * Math.sin(6 * mu) + (1097 * e1 ** 4 / 512) * Math.sin(8 * mu);
-  const s = Math.sin(phi1), c = Math.cos(phi1), t = Math.tan(phi1);
-  const C1 = ep2 * c * c, T1 = t * t, N1 = a / Math.sqrt(1 - e2 * s * s), R1 = a * (1 - e2) / Math.pow(1 - e2 * s * s, 1.5), D = x / (N1 * k0);
-  const lat = phi1 - (N1 * t / R1) * (D * D / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ep2) * D ** 4 / 24 + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ep2 - 3 * C1 * C1) * D ** 6 / 720);
-  const lon = lon0 + (D - (1 + 2 * T1 + C1) * D ** 3 / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ep2 + 24 * T1 * T1) * D ** 5 / 120) / c;
-  return { lat:lat * 180 / Math.PI, lon:lon * 180 / Math.PI };
-}
+/* d96ToWgs84() je v 59-gurs.js (skupna pretvorba za CSV in register naslovov GURS) */
 function parseCSV(text){
   const lines = text.replace(/\r/g, '').split('\n').filter(l => l.trim());
   if (lines.length < 2) return { rows:[], err:'Datoteka je prazna.' };
@@ -217,6 +206,14 @@ document.addEventListener('click', async e => {
     case 'addPlace': { const clinic = el.dataset.k === 'clinic'; S.places.push({ id:uid(), parent:clinic ? 'UKC Ljubljana' : '', n:'', al:[], addr:'', lat:null, lon:null, stay:clinic ? 45 : null, extra:null }); save(); rerender(); const ins = $$('[data-pl$="|n"]'); const last = ins.find(i => i.dataset.pl.startsWith((S.places.length - 1) + '|')); if (last){ last.scrollIntoView({ block:'center' }); last.focus(); } break; }
     case 'delPlace': { const pl = S.places[+el.dataset.i]; if (!pl) break; if (el.dataset.arm){ S.places.splice(+el.dataset.i, 1); save(); rerender(); } else armBtn(el, 'Potrdi'); break; }
     case 'gkeySave': { const v = ($('#gkey').value || '').trim(); if (!/^[A-Za-z0-9_\-]{20,}$/.test(v)){ toast('Ključ ni videti veljaven (vsaj 20 znakov: črke, številke, - in _)'); break; } store.set('kp.gkey', v); GOOGLE.clear(); UI.gTest = null; audit('google.kljuc.shranjen', {}); toast('Ključ shranjen na tej napravi'); rerender(); break; }
+    case 'akeySave': { const v = ($('#akey').value || '').trim(); if (!/^[A-Za-z0-9_\-.~]{12,160}$/.test(v)){ toast('Ključ ni videti veljaven (črke, številke, - _ . ~)'); break; } store.set('kp.akey', v); ADDROVA.clear(); UI.addrovaTest = null; audit('addrova.kljuc.shranjen', {}); toast('Ključ shranjen na tej napravi'); rerender(); break; }
+    case 'akeyClear': store.del('kp.akey'); ADDROVA.forget(); UI.addrovaTest = null; audit('addrova.kljuc.odstranjen', {}); toast('Ključ odstranjen s te naprave'); rerender(); break;
+    case 'addrovaTest': { UI.addrovaTest = { running:true }; rerender(); UI.addrovaTest = await ADDROVA.test(); audit('addrova.preizkus', { uspeh:!!UI.addrovaTest.ok }); rerender(); break; }
+    case 'gursExport': {
+      if (!GURS.count()){ toast('Register naslovov ni uvožen'); break; }
+      const u = URL.createObjectURL(new Blob([JSON.stringify(GURS.exportJson())], { type:'application/json' })); const l = document.createElement('a'); l.href = u; l.download = 'gurs.json'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); break;
+    }
+    case 'gursClear': { await GURS.clear(); UI.gursMsg = { t:'Uvoženi register naslovov je izbrisan iz te naprave.' }; PLAN_CACHE.clear(); audit('gurs.izbris', {}); rerender(); toast('Register naslovov izbrisan iz te naprave'); break; }
     case 'gkeyClear': store.del('kp.gkey'); GOOGLE.forget(); UI.gTest = null; audit('google.kljuc.odstranjen', {}); toast('Ključ odstranjen s te naprave'); rerender(); break;
     case 'nsOpen': nsOpen(); break;
     case 'nsParse': { const m = UI.modal; if (m && m.type === 'nscan'){ nsSetText(m, m.text); renderModal(); } break; }
@@ -494,6 +491,8 @@ document.addEventListener('change', async e => {
   }
   if (el.id === 'dayPick' && el.value){ UI.date = el.value; ensureRange(addDays(UI.date, -1), addDays(UI.date, 1)); render(); return; }
   if (el.id === 'dispPick' && el.value){ UI.dDate = el.value; render(); return; }
+  if (el.id === 'gursFile' && el.files[0]){ const f = el.files[0]; el.value = ''; await importGursFile(f); return; }
+  if (el.id === 'gursObc'){ try { store.set('kp.gursObc', el.value); } catch(e){} return; }
   if ((el.id === 'csvFile' || el.id === 'addrJsonFile') && el.files[0]){ const f = el.files[0]; el.value = ''; await importAddrFile(f); return; }
   if (el.id === 'jsonFile' && el.files[0]){ $('#dataBox').value = await el.files[0].text(); toast('Datoteka prebrana. Klikni »Uvozi podatke«.'); }
 });
@@ -588,6 +587,7 @@ document.addEventListener('submit', async e => {
     }
     else if (kind === 'addDuty'){ const name = (fd.get('name') || '').trim(); if (!name) return; if (!S.staff.some(s => norm(s.name) === norm(name))) S.staff.push({ id:uid(), name, team:'redna', userId:'' }); addDuty(UI.dDate, name, (S.staff.find(s => norm(s.name) === norm(name)) || {}).team, fd.get('izm') || ''); save(); rerender(); }
     else if (kind === 'placeSearch'){ placeSearchGo(fd.get('q')); }
+    else if (kind === 'gursTest'){ const q = String(fd.get('q') || '').trim(); if (!q) return; const h = GURS.lookup(q); UI.gursTest = h ? { q, label:h.label, lat:h.lat, lon:h.lon, rec:h.rec } : { q, none:true }; rerender(); }
     else if (kind === 'addShift'){ const id = String(fd.get('id') || '').trim().replace(/\s+/g, '').slice(0, 12); if (!id) return; if ((S.shifts || []).some(x => x.id.toLowerCase() === id.toLowerCase())){ toast('Izmena »' + id + '« že obstaja'); return; } S.shifts.push({ id, from:'', to:'', dia:'' }); save(); rerender(); toast('Izmena »' + id + '« dodana: nastavi ure in dializo v tabeli'); }
     else if (kind === 'addNotice'){ S.notices.push({ id:uid(), vehicleId:fd.get('vehicleId'), tip:fd.get('tip'), from:fd.get('from'), to:fd.get('to') || '', note:(fd.get('note') || '').trim(), closed:false }); save(); render(); toast('Posebnost dodana'); }
     else if (kind === 'diaAdd'){ const p = patientById(fd.get('pid')); if (!p){ toast('Izberi pacienta'); return; } p.dt = { t:fd.get('t') === 'pop' ? 'pop' : 'dop', d:[1, 3, 5] }; save(); rerender(); toast(`${p.name}: dodan na dializo (pon, sre, pet). Popravi dneve po potrebi.`); }
@@ -692,7 +692,7 @@ async function logout(msg = ''){
   const wasFb = BACKEND === 'firebase';
   stopSync(); stopCrew(); ME = null; sess.del('kp.sess');
   $('#app').hidden = true; $('#auth').hidden = false; sgClose(); UI.modal = null; renderModal();
-  try { ROUTE.forget(); GEOC.forget(); } catch(e){} UI.maps = {}; UI.routeTest = null; UI.routeWarm = null;
+  try { ROUTE.forget(); GEOC.forget(); ADDROVA.forget(); GURS.forgetMemo(); } catch(e){} UI.maps = {}; UI.routeTest = null; UI.routeWarm = null;
   S = defaultState(); normalizeState(); USERS_REMOTE = []; AUDIT.length = 0; Object.keys(EVENTS).forEach(k => delete EVENTS[k]); Object.keys(RUNS).forEach(k => delete RUNS[k]);
   if (wasFb){ try { await DB.shutdown(); } catch(e){} try { sessionStorage.setItem('kp.msg', msg); } catch(e){} location.reload(); return; }
   renderAuth('login', msg);
@@ -759,6 +759,7 @@ async function seedDemo(pw){
 async function boot(){
   applyTheme();
   S = defaultState(); normalizeState(); loadAddr(); loadSharedAddr(); fillLogos();
+  GURS.onUpdate = () => { if (ME) scheduleRender(); }; GURS.init();     // v2_13: register naslovov GURS (IndexedDB + skupna datoteka gurs.json), samo lokalno
   KM.onUpdate = (date, id) => {      // kilometrina prevoza je izračunana: osveži vrstico; ko je čakalna vrsta prazna, še razpored (natančne koordinate)
     if (!ME) return;
     if (UI.view === 'dan' && UI.date === date){ const nb = $(`[data-ride="${id}"]`); if (nb) refreshKm(nb); if (KM.queued() === 0) scheduleRender(); }

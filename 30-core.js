@@ -189,6 +189,7 @@ setInterval(() => { if (ME && Date.now() - lastActivity > idleLimit()) logout('O
 /* ---------- Geokodiranje (naselja, ustanove, uvoženi naslovi) ---------- */
 let ADDR = { list:[], map:new Map() };   // uvoženi naslovi: {t, n, lat, lon}
 let SHARED_ADDR = [];   // skupna datoteka naslovi.json (v mapi spletne strani): enaka na vseh napravah
+const GURS_HOOK = { lookup:null, suggest:null, count:null };   // v2_13: lokalni register naslovov GURS (59-gurs.js) se vključi sem; brez njega app dela kot prej
 async function loadSharedAddr(){
   if (!/^https?:$/.test(location.protocol)) return;
   try { const r = await fetch('naslovi.json', { cache:'no-cache' }); if (!r.ok) return; const a = await r.json(); if (Array.isArray(a)){ SHARED_ADDR = a.filter(x => Array.isArray(x) && typeof x[0] === 'string' && isFinite(x[1]) && isFinite(x[2])).slice(0, 40000); loadAddr(); } } catch(e){}
@@ -293,6 +294,8 @@ function geo(text){
   // 2) uvoženi naslovi (natančni)
   const ex = ADDR.map.get(t) || ADDR.map.get(t.replace(/,\s*/g, ' ').replace(/\s+/g,' '));
   if (ex) return { kind:'addr', key:'a:'+ex.n, lat:ex.lat, lon:ex.lon, label:ex.t, naselje:'' };
+  // 2a) register naslovov GURS (lokalni indeks): ulica ali naselje + hišna številka (+ dodatek); šele za ročno preverjenimi naslovi (naslovi.json)
+  if (GURS_HOOK.lookup){ const gh = GURS_HOOK.lookup(text); if (gh) return { kind:'addr', key:'g:' + gh.key, lat:gh.lat, lon:gh.lon, label:gh.label, naselje:'', src:'gurs' }; }
   // 2b) ulica v Brežicah brez imena kraja (»Cankarjeva 5«, »Levstikova 12«): središče Brežic, ne »neznan naslov«
   { const hs = BR_STREET_IDX.find(x => t === x || t.startsWith(x + ' ') || t.startsWith(x + ',')); const sb = hs && SET_IDX.find(x => x.nn === 'brezice');
     if (sb){ const pt = settlementPoint(sb); return { kind:'naselje', key:'n:' + sb.n, lat:pt.lat, lon:pt.lon, label:sb.n, naselje:sb.n }; } }
@@ -344,6 +347,7 @@ function suggestions(kind, raw){
     const toks = base.split(/\s+/).filter(Boolean);
     for (const a of ADDR.list){ if (toks.every(w => a.n.includes(w)) && (!num || a.n.includes(num.toLowerCase()))){ push(a.t, 'naslov (uvoz)', a.t, scoreOf(a.t)); if (++c >= 8) break; } }
   }
+  if (GURS_HOOK.suggest) GURS_HOOK.suggest(base, num).forEach(x => push(x.label, x.sub, x.ins, x.score));   // GURS: točno ujemanje hišne številke je prvo
   BREZICE_STREETS.forEach(st => { const sc = scoreOf(st); if (sc < 9){ const full = num ? `${st} ${num}, Brežice` : null; if (full) push(full, 'ulica v Brežicah', full, sc); else push(st + ' …', 'ulica v Brežicah · dodaj hišno št.', st + ' ', sc + .1); } });
   SETTLEMENTS.forEach(s => { const sc = scoreOf(s.n); if (sc < 9){ const full = num ? `${s.n} ${num}` : s.n; push(full, 'naselje · Občina Brežice', full, sc + .3); } });
   TOWNS.forEach(s => { const sc = scoreOf(s.n); if (sc < 9){ const full = num ? `${s.n} ${num}` : s.n; push(full, 'mesto izven občine', full, sc + .4); } });
