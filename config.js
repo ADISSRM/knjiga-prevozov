@@ -38,7 +38,7 @@ window.KP_CONFIG = {
   //   url: ''  → Addrova izklopljen
   addrova: {
     url: 'https://api.addrova.com',
-    key: ''
+    key: 'adr_live_oQHM90us00ijtDLTzTEHTYJiPgGIWn3XbUCDu22u2zs'
   },
   // SKENIRANJE NALOGA (razpoznava besedila s fotografije ali PDF-skena). Poteka v tej napravi, v izoliranem okvirju (ocr/ocr.html); slika se nikamor ne pošlje in se ne shrani.
   // Program Tesseract.js (odprtokoden) in slovenski jezikovni model se ob prvi uporabi naložita s spodnjih naslovov (jsDelivr, projectnaptha) in ostaneta v predpomnilniku brskalnika.
