@@ -372,6 +372,7 @@ function dutyHTML(date){
     ${items || '<div class="empty-state" style="padding:14px">Še nihče ni vpisan za ta dan.</div>'}
     <form class="row" data-form="addDuty" style="flex-wrap:nowrap"><input type="text" name="name" placeholder="Ime novega zaposlenega" list="staffList" aria-label="Ime zaposlenega" autocomplete="off"><select name="izm" style="width:auto" aria-label="Izmena novega zaposlenega"><option value="">Izmena</option>${(S.shifts || []).map(x => `<option value="${esc(x.id)}">${esc(shiftLabel(x))}</option>`).join('')}</select><button class="btn primary" type="submit">Dodaj</button></form>
     <label class="check"><input type="checkbox" data-act="daySplit" ${S.dayRules[date] && S.dayRules[date].split ? 'checked' : ''}> Ekipa se razdeli na 2 voznika (vsak v svojem vozilu)</label>
+    ${S.settings.relay !== 'off' ? `<label class="check" title="Pacient ostane pri ustanovi, po pregledu ga odpelje druga posadka. Samodejno se nikoli ne uporabi."><input type="checkbox" data-act="dayRelay" ${S.dayRules[date] && S.dayRules[date].relay ? 'checked' : ''}> Predaja pacientov med posadkama (ročno za ta dan)</label>` : ''}
     <div class="row"><button type="button" class="btn sm" data-act="copyDuty">${IC.copy} Kopiraj osebje od prejšnjega dne</button></div>
     <details class="hintdet"><summary>Pravila ekip</summary><p class="hint">NN ekipa ima 2 reševalca: voznik in spremljevalec (samodejno). Leže pacient vedno potrebuje voznika + spremljevalca in vozilo z nosili. Študent in dijak sta dodatna pomočnika. Posadka dialize lahko po koncu dialize prevaža tudi sede paciente.</p></details>
   </div>`;
@@ -418,7 +419,7 @@ function suggestHTML(plan){
   if (!sg.length && !eff) return '';
   return `<section class="card card-pad stack" style="gap:8px"><div class="card-head" style="margin:0"><h3>Predlogi za učinkovitejši razpored</h3></div>
     ${eff ? `<p class="hint" style="margin:0">${eff}</p>` : ''}
-    ${sg.length ? `<ul class="sugg">${sg.map(x => `<li><span class="chip ${x.tone || ''}">${esc(SUG_LABEL[x.k] || 'predlog')}</span><span>${esc(x.text)}</span>${x.k === 'staff' && x.add && x.add.length ? `<button type="button" class="btn sm" data-act="addStaffDuty" data-name="${esc(x.add[0])}">Dodaj: ${esc(x.add[0])}</button>` : ''}</li>`).join('')}</ul>` : ''}</section>`;
+    ${sg.length ? `<ul class="sugg">${sg.map(x => `<li><span class="chip ${x.tone || ''}">${esc(SUG_LABEL[x.k] || 'predlog')}</span><span>${esc(x.text)}</span>${x.k === 'staff' && x.add && x.add.length ? `<button type="button" class="btn sm" data-act="addStaffDuty" data-name="${esc(x.add[0])}">Dodaj: ${esc(x.add[0])}</button>` : ''}${x.k === 'relay' && x.hint ? '<button type="button" class="btn sm" data-act="dayRelayOn">Vključi predajo za ta dan</button>' : ''}</li>`).join('')}</ul>` : ''}</section>`;
 }
 /* ---------- Zemljevid: pot vožnje in zemljevid dneva (interaktivni zemljevid, 56-map.js) ---------- */
 const MAP_COLORS = ['#1d4ed8', '#c2410c', '#15803d', '#7e22ce', '#be123c', '#0f766e', '#a16207', '#475569'];
@@ -558,6 +559,7 @@ function renderDispatch(){
   const wBend = plan.warnings.filter(w => w.level === 'bend'), wMain = [], early = [];
   plan.warnings.filter(w => w.level !== 'bend').forEach(w => { const m = /^(.+?): za pravočasen prihod .*?štartati ob (\d{1,2}:\d{2}), izmena pa se začne ob (\d{1,2}:\d{2})/.exec(w.text); if (m) early.push({ v:m[1], t:m[2], s:m[3], level:w.level }); else wMain.push(w); });
   if (early.length) wMain.unshift({ level:early[0].level, text:`Za pravočasen prihod bi morale posadke štartati pred začetkom izmene: ${early.map(e => `${e.v} ob ${e.t}`).join(', ')} (izmena se začne ob ${early[0].s}). Nastavi zgodnejši začetek izmene.` });
+  if (plan.relayHint) wMain.push({ level:'warn', text:'Predaja pacientov je mogoča in bi olajšala delo, vendar je razpored ne uporabi sam. Če jo želiš, jo vključi ročno: polje »Predaja pacientov med posadkama« pod Zaposleni na delu ali gumb v Predlogih spodaj.' });
   const rows = plan.crews.map(c => `<tr>
       <td><b>${esc(c.vehicle.name)}</b><div class="hint">${esc(capText(c.vehicle))}</div></td>
       <td>${esc(c.driver.name)}${c.team === 'NN' ? ' <span class="chip">NN</span>' : ''}${c.escorts.map(e => `<div class="hint">${esc(e.name)} (sp.)</div>`).join('')}${(c.helpers || []).map(h => `<div class="hint">${esc(h.name)} (${ROLE_TAG[h.role] || ''})</div>`).join('')}</td>

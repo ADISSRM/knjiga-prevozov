@@ -21,7 +21,8 @@ function balanceCard(){
   const s = S.settings;
   const k = (label, key, step, unit) => `<label for="k-${key}">${label}${unit ? ' <span class="dim">(' + unit + ')</span>' : ''}</label>${field('settings.' + key, s[key], { num:1, step, label }).replace('data-path', `id="k-${key}" data-path`)}`;
   return `<details class="card card-pad sect" data-sect="bal" ${UI.sect.bal ? 'open' : ''}><summary><h3>Razpored: predaja pacientov, enakomerna obremenitev, odmor, obvestilo pacientom</h3></summary><div class="kv" style="margin-top:12px">
-      <label for="k-relay">Predaja pacientov med posadkami</label><select id="k-relay" data-path="settings.relay"><option value="auto" ${s.relay !== 'off' ? 'selected' : ''}>Samodejno (kadar olajša delo)</option><option value="off" ${s.relay === 'off' ? 'selected' : ''}>Izklopljeno (posadka vedno počaka sama)</option></select>
+      <label for="k-relay">Predaja pacientov med posadkama</label><select id="k-relay" data-path="settings.relay"><option value="hint" ${s.relay !== 'off' ? 'selected' : ''}>Samo opozorilo (vključim jo ročno za posamezen dan)</option><option value="off" ${s.relay === 'off' ? 'selected' : ''}>Izklopljeno (brez opozorila, posadka vedno počaka sama)</option></select>
+      <p class="hint" style="grid-column:1/-1;margin:0">Predaja se <b>nikoli ne vključi sama</b>: razpored je vedno tak, kot bi bil brez nje. Kadar bi olajšala delo, aplikacija na Dispečerju samo opozori, vključiš jo ročno za ta dan.</p>
       ${k('Najdlje čakanje pacienta po pregledu pri predaji', 'relayWait', 5, 'min')}
       ${k('Uravnoteženje obremenitve (0 = izklopljeno, 1 = običajno, 2 = močno)', 'balance', 1)}
       ${k('Odmor posadke pri več kot 6 h dela vsaj', 'breakMin', 5, 'min')}

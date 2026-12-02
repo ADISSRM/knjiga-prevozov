@@ -347,8 +347,12 @@ const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(
 const seedOf = (str, k) => { let h = 2166136261; for (const ch of str + '#' + k) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
 
 /* Različice izračuna. Prva (»osnovni«) je prvotni algoritem; ostale preizkušajo združevanje sorodnih ciljev, primernejša vozila
-   in drugačen vrstni red dodeljevanja. Izbrana je različica z najnižjim ciljem (pri enakosti prva). Deterministično (seme iz datuma). */
-function variantList(date){
+   in drugačen vrstni red dodeljevanja. Izbrana je različica z najnižjim ciljem (pri enakosti prva). Deterministično (seme iz datuma).
+   PREDAJA PACIENTOV (v2_12_3): nikoli samodejna. Različice s predajo se vključijo samo, če jo dispečer za ta dan ročno vključi (S.dayRules[datum].relay);
+   sicer jih planer le preizkusi za opozorilo (relayHint), razpored pa ostane takšen, kot bi bil brez nje. */
+const relayOn = date => !!(S.dayRules[date] && S.dayRules[date].relay) && S.settings.relay !== 'off';
+const hasStayRides = date => ensureDay(date).some(r => isFilled(r) && !r.done && !r.odpovedano && r.status !== 'preklicana' && (+r.stay || 0) > 0 && toMin(r.time) != null && !r.pin && !r.dia);
+function baseVariants(date){
   const v = [{ id:'osnovni' }];
   if (S.settings.optimize === false) return v;
   const n = ensureDay(date).filter(r => isFilled(r) && !r.done && !r.odpovedano && r.status !== 'preklicana').length;
@@ -365,23 +369,33 @@ function variantList(date){
   for (let k = 7; k <= 9; k++) v.push({ id:'iskanje ' + k, jit:40, seed:seedOf(date, k) });
   /* Enake različice še z »oddaljenimi cilji«: ure preiskav v isti vožnji se smejo razlikovati do Nastavitve → windowFar (Ljubljana, Novo mesto). Izbira po cilju (km, čakanje pacientov na cilju). */
   if (+S.settings.windowFar > S.settings.window) v.slice(0, 9).forEach(o => v.push({ ...o, id:o.id + ' + skupne vožnje', far:true }));
-  /* Predaja pacientov med posadkama: vedno preizkušena, kadar je ta dan pacient z napovedanim čakanjem na pregled; izbrana je samo, če je razpored zaradi nje boljši */
-  const hasStay = ensureDay(date).some(r => isFilled(r) && !r.done && !r.odpovedano && r.status !== 'preklicana' && (+r.stay || 0) > 0 && toMin(r.time) != null && !r.pin && !r.dia);
-  if (S.settings.relay !== 'off' && hasStay){
-    [0, 1, 2, 7].forEach(i => { if (v[i]) v.push({ ...v[i], id:v[i].id + ' + predaja pacientov', relay:true }); });
-    if (+S.settings.windowFar > S.settings.window) [1, 2].forEach(i => { if (v[i]) v.push({ ...v[i], id:v[i].id + ' + skupne vožnje + predaja pacientov', far:true, relay:true }); });
-  }
+  return v;
+}
+/* Različice s predajo pacientov (osnova: baseVariants); samo kadar ta dan pacient z napovedanim čakanjem na pregled obstaja */
+function relayVariants(date, base){
+  if (S.settings.relay === 'off' || base.length < 2 || !hasStayRides(date)) return [];   // enako kot prej: ne pri izklopljeni optimizaciji in pri dnevu z enim prevozom
+  const out = [];
+  [0, 1, 2, 7].forEach(i => { if (base[i]) out.push({ ...base[i], id:base[i].id + ' + predaja pacientov', relay:true }); });
+  if (+S.settings.windowFar > S.settings.window) [1, 2].forEach(i => { if (base[i]) out.push({ ...base[i], id:base[i].id + ' + skupne vožnje + predaja pacientov', far:true, relay:true }); });
+  return out;
+}
+function variantList(date){
+  const v = baseVariants(date);
+  if (relayOn(date)) v.push(...relayVariants(date, v));   // ročno vključeno za ta dan
   return v;
 }
 function bestPlan(date, level){
-  let best = null, base = null, n = 0;
+  let best = null, base = null, n = 0, bestRel = null;
+  const forced = relayOn(date);
   for (const opts of variantList(date)){
     const p = planLevel(date, level, opts); n++;
     if (!base) base = p;
     /* Trda pravila: razpored ni sprejet, če ima več nerazporejenih prevozov, ali več zamud, razen če zato razporedi več prevozov */
     const ok = p === base || p.unassigned.length < base.unassigned.length || (p.unassigned.length === base.unassigned.length && p.totals.late <= base.totals.late);
     if (ok && (!best || planObjective(p) < planObjective(best) - 1e-9)) best = p;
+    if (ok && opts.relay && p.totals.relay > 0 && (!bestRel || planObjective(p) < planObjective(bestRel) - 1e-9)) bestRel = p;
   }
+  if (forced && bestRel) best = bestRel;   // dispečer je predajo ročno vključil: uporabi se, če so prevozi vsi razporejeni in ni več zamud
   const brief = p => ({ km:p.totals.km, min:p.totals.min, late:p.totals.late, unassigned:p.unassigned.length, vehicles:p.totals.vehicles });
   best.eff = { tried:n, variant:best.opts.id, base:brief(base), saved:{ km:base.totals.km - best.totals.km, min:base.totals.min - best.totals.min, late:base.totals.late - best.totals.late, unassigned:base.unassigned.length - best.unassigned.length } };
   return best;
@@ -401,10 +415,22 @@ function planFresh(date){
   plan.mode = mode;
   return plan;
 }
+/* Opozorilo: predaja pacientov bi bila mogoča in bi razpored izboljšala (planer je NE vključi sam). Vrne razpored s predajo ali null. */
+function relayHint(plan, date){
+  if (relayOn(date) || S.settings.relay === 'off') return null;
+  let best = null;
+  for (const opts of relayVariants(date, baseVariants(date))){
+    const p = planLevel(date, plan.level, opts);
+    if (!(p.totals.relay > 0 && p.unassigned.length <= plan.unassigned.length && p.totals.late <= plan.totals.late)) continue;
+    if (!best || planObjective(p) < planObjective(best) - 1e-9) best = p;
+  }
+  return best && planObjective(plan) - planObjective(best) >= 5 ? best : null;
+}
 function computePlan(date){
   const ck = date + '#' + rev + '#' + dayMode(date) + '#' + ROUTE.version;
   if (PLAN_CACHE.has(ck)) return PLAN_CACHE.get(ck);
   const plan = planFresh(date);
+  plan.relayHint = relayHint(plan, date);
   plan.suggestions = suggestFixes(plan, date, plan.mode);
   PLAN_CACHE.set(ck, plan);
   return plan;
@@ -863,6 +889,11 @@ function suggestFixes(plan, date, mode){
   }
   const multi = []; plan.crews.forEach(c => c.trips.forEach(t => { if (t.dests && t.dests.length > 1) multi.push({ c, t }); }));
   multi.forEach(({ c, t }) => out.push({ k:'merge', tone:'info', text:`${c.vehicle.name}: prevozi ${t.rides.map(r => r.nr).join(', ')} so v eni vožnji (${tripTitle(t)}), ker so cilji blizu skupaj. Vožnja ${t.kind === 'to' ? 'po vrstnem redu izstopov' : 'po vrstnem redu pobiranja'}: ${t.dests.map(p => p.label).join(' → ')}.` }));
+  if (plan.relayHint){
+    const h = plan.relayHint, dm = Math.round(plan.totals.min - h.totals.min), dk = Math.round(plan.totals.km - h.totals.km), dx = Math.round(plan.totals.maxBusy - h.totals.maxBusy), dl = plan.totals.late - h.totals.late, n = h.totals.relay, bits = [];
+    if (dm >= 5) bits.push(`${fmtDur(dm)} manj dela posadk`); if (dk >= 2) bits.push(`${dk} km manj`); if (dx >= 10) bits.push(`najbolj obremenjena posadka ${fmtDur(dx)} manj`); if (dl > 0) bits.push(`${dl} zamud manj`);
+    out.push({ k:'relay', tone:'warn', hint:true, text:`Predaja pacientov je mogoča (${n} ${n === 1 ? 'pacient' : 'pacientov'})${bits.length ? ': ' + bits.join(', ') : ''}. Samodejno se NE uporabi: pacient ostane pri ustanovi in ga po pregledu odpelje druga posadka (čaka lahko do ${+S.settings.relayWait || 45} min), kar se mora dogovoriti. Vključiš jo ročno za ta dan.` });
+  }
   const rl = []; plan.crews.forEach(c => c.trips.forEach(t => t.rides.forEach(r => { if (r.relayRet){ const o = plan.assign[r.id.replace(/:ret$/, '')], b = plan.assign[r.id]; if (o && b && o.crewId !== b.crewId) rl.push({ r, o, b }); } })));
   if (rl.length){
     rl.forEach(({ r, o, b }) => out.push({ k:'relay', tone:'ok', text:`Predaja pacienta: ${r.name} (prevoz ${r.nr}) izstopi pri ustanovi (${o.veh}, ${fmtT(o.dropT)}), po pregledu ga ob ${fmtT(b.pickT)} odpelje domov ${b.veh}. Posadka, ki ga je pripeljala, ne čaka.` }));

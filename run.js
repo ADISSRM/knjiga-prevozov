@@ -1095,29 +1095,50 @@ const TWO = [{ name:'A', team:'redna', role:'voznik' }, { name:'B', team:'redna'
 const S12 = (t) => t.js(`(function(){ const p = computePlan('${DATE}'); return { variant:p.opts.id, relay:p.totals.relay, un:p.unassigned.length, late:p.totals.late, spread:p.totals.spread, maxBusy:p.totals.maxBusy, noBreak:p.totals.noBreak, ult:p.totals.ult,
   bends:p.bends.map(b => b.k), crews:p.crews.map(c => ({ id:c.id, drv:c.driver.name, veh:c.vehicle.id, busy:Math.round(c.busy), izm:c.izm || '', dia:c.dia || '', from:c.shift, to:c.end, trips:c.trips.map(x => x.rides.map(r => (r.relayRet ? 'R' : '') + r.nr).join('+')) })), assign:Object.fromEntries(Object.entries(p.assign).map(([k, a]) => [k, { crew:a.crewId, veh:a.veh, pick:a.pickT }])), sug:(p.suggestions || []).map(x => ({ k:x.k, add:x.add })) }; })()`);
 const RELAY_DAY = [R12('P0', 'Dobova 10', 'SB Novo mesto', '08:00', 150), R12('P1', 'Dobova 12', 'SB Brežice', '09:00'), R12('P2', 'Brežice 5', 'SB Brežice', '10:00'), R12('P3', 'Krško 3', 'SB Brežice', '11:00'), R12('P4', 'Dobova 16', 'SB Novo mesto', '09:30'), R12('P5', 'Dobova 18', 'SB Novo mesto', '12:00')];
-test('predaja pacienta: ena posadka pacienta pusti na pregledu, DRUGA ga po pregledu odpelje domov; nič zamud, nič nerazporejenega', () => {
+const RELAY_ON = { relay:true };
+const dayR = (t, rules) => t.ev(`S.dayRules['${DATE}'] = Object.assign(S.dayRules['${DATE}'] || {}, ${JSON.stringify(rules)}); rev++; PLAN_CACHE.clear();`);
+const hintOf = t => t.js(`(computePlan('${DATE}').suggestions || []).filter(x => x.k === 'relay' && x.hint)`);
+test('predaja pacientov NI samodejna: privzeto je razpored brez nje, planer pa samo opozori (z razlogom), da je mogoča', () => {
   const t = boot(); day(t, { vehicles:['v04', 'v13'], duty:TWO, rides:RELAY_DAY, settings:{ maxRide:240, window:180 } });
   const s = S12(t);
+  assert.ok(!/predaja/.test(s.variant), 'varianta: ' + s.variant); assert.strictEqual(s.relay, 0, 'brez predaje');
+  assert.ok(!t.js(`Object.keys(computePlan('${DATE}').assign).some(k => /:ret$/.test(k))`), 'noben prevoz ni razdeljen na »tja« in »odvoz«');
+  const h = hintOf(t); assert.strictEqual(h.length, 1, 'opozorilo je eno');
+  assert.ok(/NE uporabi/.test(h[0].text) && /ročno/.test(h[0].text) && /manj/.test(h[0].text), h[0].text); assert.strictEqual(h[0].tone, 'warn');
+  /* enak razpored kot pri popolnoma izklopljeni predaji (vozila, vrstni red), razlika je samo opozorilo */
+  const off = boot(); day(off, { vehicles:['v04', 'v13'], duty:TWO, rides:RELAY_DAY, settings:{ maxRide:240, window:180, relay:'off' } });
+  const o = S12(off); assert.deepStrictEqual(s.crews.map(c => c.trips), o.crews.map(c => c.trips), 'razpored je enak kot z izklopljeno predajo'); assert.strictEqual(hintOf(off).length, 0, 'izklopljeno: brez opozorila');
+});
+test('predaja pacientov: ročno vključena za dan (S.dayRules[datum].relay): druga posadka odpelje pacienta po pregledu, opozorilo izgine, delo je enakomernejše', () => {
+  const on = boot(); day(on, { vehicles:['v04', 'v13'], duty:TWO, rides:RELAY_DAY, settings:{ maxRide:240, window:180 } });
+  const before = S12(on); dayR(on, RELAY_ON);
+  const s = S12(on);
   assert.ok(/predaja/.test(s.variant), 'varianta: ' + s.variant); assert.ok(s.relay >= 1);
   assert.strictEqual(s.un, 0); assert.strictEqual(s.late, 0);
   const out = s.assign.r0, ret = s.assign['r0:ret'];
   assert.ok(out && ret, 'odhod in vrnitev imata vsak svojo razporeditev'); assert.notStrictEqual(out.crew, ret.crew, 'pacienta odpelje druga posadka');
   assert.ok(ret.pick >= 8 * 60 + 150, 'vrnitev šele po koncu pregleda (08:00 + 150 min): ' + ret.pick);
-  assert.ok(s.crews.some(c => c.trips.some(x => /R1/.test(x))), 'vrnitev je vrstica v drugi posadki');
+  assert.strictEqual(hintOf(on).length, 0, 'ko je vključena, opozorila ni več');
+  assert.ok(s.spread < before.spread && s.maxBusy < before.maxBusy, `razlika ${s.spread} < ${before.spread}, največ ${s.maxBusy} < ${before.maxBusy}`);
+  dayR(on, { relay:false }); on.ev(`delete S.dayRules['${DATE}'].relay; rev++; PLAN_CACHE.clear();`);
+  assert.strictEqual(S12(on).relay, 0, 'izklop: spet brez predaje');
 });
-test('predaja pacienta: z možnostjo »izklopljeno« posadka počaka sama – brez predaje, večja obremenitev ene posadke', () => {
-  const on = boot(); day(on, { vehicles:['v04', 'v13'], duty:TWO, rides:RELAY_DAY, settings:{ maxRide:240, window:180 } });
-  const off = boot(); day(off, { vehicles:['v04', 'v13'], duty:TWO, rides:RELAY_DAY, settings:{ maxRide:240, window:180, relay:'off' } });
-  const a = S12(on), b = S12(off);
-  assert.strictEqual(b.relay, 0); assert.ok(!/predaja/.test(b.variant), b.variant);
-  assert.ok(a.spread < b.spread, `razlika v obremenitvi med posadkama: ${a.spread} (predaja) < ${b.spread} (brez)`);
-  assert.ok(a.maxBusy < b.maxBusy, `najbolj obremenjena posadka: ${a.maxBusy} < ${b.maxBusy}`);
-});
-test('predaja pacienta: z eno posadko predaja prepreči zamude (posadka ne čaka 2 h ob pregledu)', () => {
+test('predaja pacientov: z eno posadko brez nje zamuja (opozorilo to pove), z ročno vključeno predajo ne', () => {
   const rides = [R12('P0', 'Dobova 10', 'SB Novo mesto', '08:00', 150), R12('P1', 'Dobova 12', 'SB Brežice', '09:00'), R12('P2', 'Brežice 5', 'SB Brežice', '10:00')];
-  const on = boot(); day(on, { vehicles:['v13'], duty:[TWO[0]], rides, settings:{ maxRide:240, window:180 } });
-  const off = boot(); day(off, { vehicles:['v13'], duty:[TWO[0]], rides, settings:{ maxRide:240, window:180, relay:'off' } });
-  assert.strictEqual(S12(on).late, 0); assert.ok(S12(off).late > 0, 'brez predaje zamuja');
+  const t = boot(); day(t, { vehicles:['v13'], duty:[TWO[0]], rides, settings:{ maxRide:240, window:180 } });
+  assert.ok(S12(t).late > 0, 'brez predaje zamuja'); const h = hintOf(t); assert.strictEqual(h.length, 1); assert.ok(/zamud manj/.test(h[0].text), h[0].text);
+  dayR(t, RELAY_ON); assert.strictEqual(S12(t).late, 0, 'z ročno predajo brez zamud');
+});
+test('predaja pacientov: izklopljena v nastavitvah (relay:off) ne daje opozorila in je ni mogoče vključiti niti za dan; stara vrednost »auto« postane »hint«', () => {
+  const t = boot(); day(t, { vehicles:['v04', 'v13'], duty:TWO, rides:RELAY_DAY, settings:{ maxRide:240, window:180, relay:'off' } });
+  dayR(t, RELAY_ON); const s = S12(t); assert.strictEqual(s.relay, 0); assert.strictEqual(hintOf(t).length, 0);
+  const m = boot(); m.ev(`S.settings.relay = 'auto'; normalizeState();`); assert.strictEqual(m.js(`S.settings.relay`), 'hint', 'auto → hint (ne več samodejno)');
+  m.ev(`S.settings.relay = 'off'; normalizeState();`); assert.strictEqual(m.js(`S.settings.relay`), 'off', 'izklop ostane');
+  assert.strictEqual(boot().js(`S.settings.relay`), 'hint', 'privzeto: samo opozorilo');
+});
+test('predaja pacientov: brez pregleda (stay) ni ne opozorila ne predaje; dializni prevozi so izvzeti', () => {
+  const t = boot(); day(t, { vehicles:['v04', 'v13'], duty:TWO, rides:[R12('P0', 'Dobova 10', 'SB Novo mesto', '08:00', 0), R12('P1', 'Dobova 12', 'SB Brežice', '09:00')], settings:{ maxRide:240, window:180 } });
+  assert.strictEqual(hintOf(t).length, 0); dayR(t, RELAY_ON); assert.strictEqual(S12(t).relay, 0);
 });
 test('vsak prevoz razporejen: v načinu samodejno se prevoz izven izmene razporedi in označi kot skrajna prilagoditev; strogo ga pusti nerazporejenega', () => {
   const rides = [R12('P0', 'Dobova 10', 'SB Brežice', '07:00'), R12('P1', 'Dobova 12', 'SB Brežice', '14:00')];

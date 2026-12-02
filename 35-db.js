@@ -164,7 +164,7 @@ function normalizeState(){
     delete S.settings.dia;
   }
   if (S.settings.nnMaxKm == null) S.settings.nnMaxKm = 60;
-  if (S.settings.relay == null) S.settings.relay = 'auto'; if (S.settings.relayWait == null) S.settings.relayWait = 45;
+  if (S.settings.relay == null || S.settings.relay === 'auto') S.settings.relay = 'hint';   /* v2_12_3: predaja pacientov nikoli ni samodejna */ if (S.settings.relayWait == null) S.settings.relayWait = 45;
   if (S.settings.readyMargin == null) S.settings.readyMargin = 10; if (S.settings.balance == null) S.settings.balance = 1; if (S.settings.breakMin == null) S.settings.breakMin = 30;
   if (!Array.isArray(S.shifts) || !S.shifts.length) S.shifts = SHIFT_SEED.map(x => ({ ...x }));
   SHIFT_SEED.forEach(x => { if (!S.shifts.some(y => y.id === x.id)) S.shifts.push({ ...x }); });

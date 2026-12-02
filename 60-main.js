@@ -266,6 +266,7 @@ document.addEventListener('click', async e => {
     case 'lDate': UI.lDate = date; render(); break;
     case 'dayMode': { const d = UI.dDate; S.dayRules[d] = { ...(S.dayRules[d] || {}), mode:el.dataset.k }; audit('pravila.dan', { datum:d, nacin:el.dataset.k }); save(); rerender(); break; }
     case 'crewsAll': { const op = el.dataset.open === '1'; document.querySelectorAll('details.crewcard').forEach(d => { d.open = op; }); break; }
+    case 'dayRelayOn': { const d = UI.dDate, rr = S.dayRules[d] = S.dayRules[d] || {}; rr.relay = true; audit('pravila.dan', { datum:d, predaja:true }); save(); rerender(); break; }
     case 'dayModeReset': { const rr = S.dayRules[UI.dDate]; if (rr){ delete rr.mode; if (!Object.keys(rr).length) delete S.dayRules[UI.dDate]; } save(); rerender(); break; }
     case 'ruleMode': { S.rules.mode = el.dataset.k; audit('pravila.privzeto', { nacin:el.dataset.k }); save(); render(); break; }
     case 'publish': {
@@ -476,6 +477,7 @@ document.addEventListener('change', async e => {
   if (el.dataset.nf){ setNf(el); return; }
   if (el.dataset.crew){ const [date, vid] = el.dataset.crew.split('|'); const book = S.crewBook[date] = S.crewBook[date] || {}; const cell = book[vid] = book[vid] || { text:'', manual:false }; cell.text = el.value; cell.manual = el.value.trim() !== ''; el.classList.toggle('auto', false); save(); return; }
   if (el.dataset.duty){ const i = +el.closest('[data-di]').dataset.di; const d = dutyList(UI.dDate)[i]; if (d){ d[el.dataset.duty] = el.dataset.duty === 'ot' ? (+el.value || 0) : el.value; save(); rerender(); } return; }
+  if (el.dataset.act === 'dayRelay'){ const d = UI.dDate, rr = S.dayRules[d] = S.dayRules[d] || {}; if (el.checked) rr.relay = true; else delete rr.relay; if (!Object.keys(rr).length) delete S.dayRules[d]; audit('pravila.dan', { datum:d, predaja:el.checked }); save(); rerender(); return; }
   if (el.dataset.act === 'daySplit'){ const d = UI.dDate, rr = S.dayRules[d] = S.dayRules[d] || {}; if (el.checked) rr.split = true; else delete rr.split; if (!Object.keys(rr).length) delete S.dayRules[d]; audit('pravila.dan', { datum:d, razdelitev:el.checked }); save(); rerender(); return; }
   if (el.dataset.act === 'vehToggle'){ const list = S.vehOff[UI.dDate] = S.vehOff[UI.dDate] || []; const i = list.indexOf(el.dataset.id); if (el.checked && i >= 0) list.splice(i, 1); if (!el.checked && i < 0) list.push(el.dataset.id); save(); rerender(); return; }
   if (el.dataset.act === 'pin'){ const rid = String(el.dataset.ride).replace(/:ret$/, ''), hit = rideById(UI.dDate, rid); if (hit){ if (!el.value){ hit.r.pin = ''; save(); rerender(); } else { openReview(UI.dDate, rid, el.value); rerender(); } } return; }

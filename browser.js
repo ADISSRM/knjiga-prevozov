@@ -928,7 +928,8 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
   await page.click('details[data-sect=bal] summary'); await page.selectOption('#k-relay', 'off'); await page.fill('#k-balance', '2'); await page.press('#k-balance', 'Tab'); await page.fill('#k-readyMargin', '15'); await page.press('#k-readyMargin', 'Tab');
   const p12c = await page.evaluate(() => ({ relay:S.settings.relay, bal:S.settings.balance, rm:S.settings.readyMargin, bm:S.settings.breakMin, rw:S.settings.relayWait }));
   ok('nastavitve razporeda: predaja izklopljena, uravnoteženje 2, pripravljenost 15 min; odmor in čakanje pri predaji imata privzeti vrednosti', p12c.relay === 'off' && p12c.bal === 2 && p12c.rm === 15 && p12c.bm === 30 && p12c.rw === 45, JSON.stringify(p12c));
-  await page.selectOption('#k-relay', 'auto'); await page.fill('#k-readyMargin', '10'); await page.press('#k-readyMargin', 'Tab'); await page.fill('#k-balance', '1'); await page.press('#k-balance', 'Tab');
+  ok('nastavitve razporeda: predaja pacientov ima samo možnosti »Samo opozorilo« in »Izklopljeno« (samodejne ni več), privzeto je opozorilo', await page.$$eval('#k-relay option', os => os.map(o => o.value).join(',') === 'hint,off') && /nikoli ne vključi sama/.test(await page.$eval('details[data-sect=bal]', e => e.textContent)));
+  await page.selectOption('#k-relay', 'hint'); await page.fill('#k-readyMargin', '10'); await page.press('#k-readyMargin', 'Tab'); await page.fill('#k-balance', '1'); await page.press('#k-balance', 'Tab');
   await page.click('[data-nav="dispecer"]'); await page.waitForSelector('.veh-item', { state:'attached' });
   await page.evaluate(() => {
     const d = UI.dDate = '2027-03-01';
@@ -971,9 +972,31 @@ const results = []; const ok = (name, pass, d = '') => { results.push({ name, pa
   ok('ročni popravek: izbira »Samodejno« takoj odstrani pripetost (brez vprašanja)', await page.evaluate(() => ensureDay(UI.dDate).every(r => !r.pin)));
   await page.evaluate(() => { delete S.dayRules[UI.dDate]; S.duty[UI.dDate] = []; ensureDay(UI.dDate).forEach(r => { r.name = ''; r.from = ''; r.to = ''; r.time = ''; r.phone = ''; r.notified = null; }); rev++; UI.dDate = todayStr(); rerender(); });
 
+  /* v2_12_3: predaja pacientov ni samodejna; opozorilo in ročna vključitev za dan */
+  const RD = '2027-03-09';
+  await page.evaluate(d => {
+    S.settings.maxRide = 240; S.settings.window = 180; S.settings.relay = 'hint';
+    S.duty[d] = [{ id:'rd0', staffId:'', name:'Voznik A', team:'redna', role:'voznik', from:'', to:'', ot:0, vehicleId:'', izm:'' }];
+    const a = ensureDay(d); const R = (i, name, from, to, time, stay) => Object.assign(a[i] || (a[i] = blankRide()), blankRide(), { id:'rr' + i, name, from, to, time, phone:'1', stay:stay || 0 });
+    R(0, 'P0', 'Dobova 10', 'SB Novo mesto', '08:00', 150); R(1, 'P1', 'Dobova 12', 'SB Brežice', '09:00'); R(2, 'P2', 'Brežice 5', 'SB Brežice', '10:00');
+    delete S.dayRules[d]; UI.dDate = d; rev++; PLAN_CACHE.clear(); rerender();
+  }, RD);
+  await page.click('[data-nav="dispecer"]'); await page.waitForSelector('[data-act="dayRelay"]', { state:'attached' });
+  const rl0 = await page.evaluate(d => ({ relay:computePlan(d).totals.relay, late:computePlan(d).totals.late, chk:document.querySelector('[data-act=dayRelay]').checked, btn:!!document.querySelector('[data-act=dayRelayOn]'), sug:[...document.querySelectorAll('.sugg li')].map(li => li.textContent).filter(t => /Predaja pacientov je mogoča/.test(t))[0] || '' }), RD);
+  ok('predaja pacientov: planer jo sam NE vključi (razpored brez predaje), samo opozori z gumbom »Vključi predajo za ta dan«', rl0.relay === 0 && rl0.late > 0 && rl0.chk === false && rl0.btn && /NE uporabi/.test(rl0.sug) && /zamud manj/.test(rl0.sug), JSON.stringify(rl0).slice(0, 300));
+  await page.screenshot({ path: OUT + '/v2123-predaja-opozorilo.png' });
+  await page.click('[data-act="dayRelayOn"]');
+  const rl1 = await page.evaluate(d => ({ flag:S.dayRules[d] && S.dayRules[d].relay, relay:computePlan(d).totals.relay, late:computePlan(d).totals.late, chk:document.querySelector('[data-act=dayRelay]').checked, btn:!!document.querySelector('[data-act=dayRelayOn]') }), RD);
+  ok('predaja pacientov: po ročni vključitvi za dan se uporabi (brez zamud), potrditveno polje je obkljukano, opozorila ni več', rl1.flag === true && rl1.relay >= 1 && rl1.late === 0 && rl1.chk && !rl1.btn, JSON.stringify(rl1));
+  await page.click('[data-act="dayRelay"]');
+  const rl2 = await page.evaluate(d => ({ flag:S.dayRules[d] && S.dayRules[d].relay, relay:computePlan(d).totals.relay, chk:document.querySelector('[data-act=dayRelay]').checked }), RD);
+  ok('predaja pacientov: odkljukanje polja jo za dan spet izklopi (razpored brez predaje)', !rl2.flag && rl2.relay === 0 && !rl2.chk, JSON.stringify(rl2));
+  await page.evaluate(d => { delete S.rides[d]; delete S.duty[d]; delete S.dayRules[d]; UI.dDate = todayStr(); rev++; PLAN_CACHE.clear(); }, RD);
+
   /* v2_12_1: lastne izmene, običajna izmena zaposlenega, kartica postaje, izbira točke na zemljevidu */
   await page.click('[data-nav="nastavitve"]'); await page.click('[data-act="setTab"][data-k="zaposleni"]'); await page.waitForSelector('form[data-form=addShift]', { state:'attached' });
   await page.fill('form[data-form=addShift] input[name=id]', 'D4x'); await page.click('form[data-form=addShift] button[type=submit]');
+  await page.waitForFunction(() => S.shifts.some(x => x.id === 'D4x'), null, { timeout:5000 }).catch(() => {});
   const q1 = await page.evaluate(() => ({ ids:S.shifts.map(x => x.id).join(','), del:document.querySelectorAll('[data-act=delShift]').length }));
   ok('izmene: dodana lastna izmena (D4x) z gumbom za brisanje; vgrajene izmene se ne brišejo', q1.ids === 'Sa,SaD4,D1,D2,D3,D4x' && q1.del === 1, JSON.stringify(q1));
   await page.evaluate(() => { if (!S.staff.length){ S.staff.push({ id:uid(), name:'Voznik A', team:'redna', userId:'' }); save(); rerender(); } });

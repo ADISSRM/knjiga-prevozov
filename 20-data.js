@@ -177,7 +177,7 @@ function defaultState(){
       google:{ on:true, auto:true, traffic:false },         // natančni km prek Google Maps (neobvezno; ključ v config.js ali v tej napravi)
       tisk:{ startnina:'', kmDec:1, voznik:true, od:'v_vozilu', dx:0, dy:0, sx:100, sy:100, fs:9 },   // tisk dopolnil na papirnati nalog (NLG/05)
       geocode:{ on:true, auto:true },                       // brezplačno iskanje naslovov (ulica + hišna številka) v OpenStreetMap; km = točka naslova + cestna pot OSRM
-      relay:'auto', relayWait:45,                           // predaja pacientov med posadkama: samodejno | off; največ minut čakanja pacienta po pregledu
+      relay:'hint', relayWait:45,                           // predaja pacientov med posadkama: hint (samo opozorilo, vključi se ročno za dan) | off; največ minut čakanja pacienta po pregledu
       readyMargin:10, balance:1, breakMin:30                // obvestilo pacientu: pripravljen toliko min pred prihodom; pravična obremenitev (0 = izklop); odmor
     },
     /* Prilagodljiva pravila: "običajno" velja, "prilagoditev" se uporabi samo, ko je potrebna (ali ko dispečer tako izbere). */
