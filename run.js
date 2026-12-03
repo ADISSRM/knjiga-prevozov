@@ -270,8 +270,8 @@ test('konflikti: isti pacient hkrati v dveh vozilih, dva termina v različnih me
   day(t, { vehicles:['v13', 'c1'], duty, rides:[
     { name:'Ivan Primer', from:'Dobova 25', to:'UKC Ljubljana', time:'09:00', phone:'1' },
     { name:'Ivan Primer', from:'Dobova 25', to:'SB Novo mesto', time:'09:00', phone:'1' },
-    { name:'Zora', from:'Pišece 7', to:'SB Brežice – dializa', time:'09:00', phone:'1' },
-    { name:'Zora', from:'SB Brežice – dializa', to:'Pišece 7', time:'09:05', phone:'1' }] });
+    { name:'Zora', from:'Pišece 7', to:'Dializni center Krško', time:'09:00', phone:'1' },
+    { name:'Zora', from:'Dializni center Krško', to:'Pišece 7', time:'09:05', phone:'1' }] });
   const s = sum(t);
   assert.ok(s.conf.includes('pacient-termina'), 'termina v Ljubljani in Novem mestu ob isti uri: ' + s.conf.join(','));
   assert.ok(s.conf.includes('cas-odvoza'), 'odvoz pred koncem preiskave: ' + s.conf.join(','));
@@ -605,12 +605,9 @@ test('dializni center: »Dializa KK« je privzeto dializni center v Krškem, nas
   const lab = () => t.js(`geo('Dializa KK')`).label;
   assert.strictEqual(lab(), 'Dializni center Krško', 'privzeto: ' + lab());
   assert.strictEqual(t.js(`geo('Nefrodial KK').label`), 'Dializni center Krško');
-  assert.strictEqual(t.js(`geo('SB Brežice – dializa').label`), 'SB Brežice – dializa', 'dializa v SB Brežice ostane na voljo');
   t.ev(`S.settings.diaPlace = 'ZD Krško'`);
   assert.strictEqual(lab(), 'ZD Krško', 'po nastavitvi: ' + lab());
   assert.strictEqual(t.js(`geo('dializa').label`), 'ZD Krško');
-  t.ev(`S.settings.diaPlace = 'SB Brežice – dializa'`);
-  assert.strictEqual(lab(), 'SB Brežice – dializa');
   t.ev(`S.settings.diaPlace = ''`); assert.strictEqual(lab(), 'Dializni center Krško');
 });
 
