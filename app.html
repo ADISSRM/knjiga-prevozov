@@ -9324,7 +9324,11 @@ const GURS = (() => {
       if (!x || !y) return x === y;
       if (x === y) return true;
       const sx = x.replace(SUF, '').replace(/\s+/g, ' ').trim(), sy = y.replace(SUF, '').replace(/\s+/g, ' ').trim();
-      return !!sx && !!sy && sx === sy;
+      if (sx && sy && sx === sy) return true;
+      /* v2_22: eno ime ulice je lahko del drugega (npr. »Trnska pot« je del »Prežihova-Kregarjeva-Trnska pot«).
+         To omogoča iskanje hišne številke tudi, če je cesta v registru shranjena pod daljšim/kombiniranim imenom. */
+      if (sx && sy && (sx.includes(sy) || sy.includes(sx))) return true;
+      return false;
     }
     const dkm = (a, b, c, d) => { const r = x => x * Math.PI / 180, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
     /* Izbere vrstico iz odgovora. Če je znano naselje (o.cen), vzame NAJBLIŽJO to naselju in zavrne zadetke dlje od o.maxOff:
