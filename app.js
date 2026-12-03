@@ -1162,13 +1162,22 @@ const GEOC = (() => {
     const maxOff = cen ? (cen.kind === 'mesto' ? 60 : 60) : 0;
     /* Strukturiran vnos (ulica, naselje, številka) je natančnejši od prostega besedila: ime ustanove pred naslovom ne zmede iskanja. */
     const inp = (pa.street && pa.num) ? { u:pa.street, n:town, h:pa.num, d:pa.add } : an.t;
-    try {
-      const r = await GURS.remote(inp, { naselje:town, cen, maxOff });
-      if (!r || !isFinite(r.lat) || !isFinite(r.lon) || r.prec !== 'hisna') return null;   // samo prava hišna številka
-      if (cen && dkm(r.lat, r.lon, cen.lat, cen.lon) > 60) return null;   // zadetek v drugem kraju: ne zaupaj (velikodušno, ker so središča naselij lahko nenatančna)
-      if (!cen && dkm(r.lat, r.lon, BASE_POI.lat, BASE_POI.lon) > 90) return null;   // kraj ni prepoznan: ne sprejmi točke po vsej državi
-      return { lat:r.lat, lon:r.lon, prec:'hisna', src:'gurs', disp:'GURS: ' + (r.label || ''), warn:r.warn || '' };
-    } catch(e){ return null; }
+    /* v2_16: nekatera naselja imajo različna uradna imena v GURS (npr. »Hrastje pri Cerkljah« je v registru »Hrastje«).
+       Poskusimo več različic imena naselja, da najdemo hišno številko tudi, če je vpisano z drugim imenom. */
+    const altNames = { 'hrastje pri cerkljah': ['Hrastje', 'Hrastje pri Cerkljah'], 'hrastje': ['Hrastje', 'Hrastje pri Cerkljah'] };
+    const candidates = altNames[norm(town)] || [town || ''];
+    for (const cn of candidates){
+      if (!cn) continue;
+      const inp2 = (pa.street && pa.num) ? { u:pa.street, n:cn, h:pa.num, d:pa.add } : (typeof inp === 'string' ? inp : Object.assign({}, inp, { n: cn }));
+      try {
+        const r = await GURS.remote(inp2, { naselje:cn, cen, maxOff });
+        if (!r || !isFinite(r.lat) || !isFinite(r.lon) || r.prec !== 'hisna') continue;   // samo prava hišna številka
+        if (cen && dkm(r.lat, r.lon, cen.lat, cen.lon) > 60) continue;   // zadetek v drugem kraju: ne zaupaj
+        if (!cen && dkm(r.lat, r.lon, BASE_POI.lat, BASE_POI.lon) > 90) continue;   // kraj ni prepoznan: ne sprejmi točke po vsej državi
+        return { lat:r.lat, lon:r.lon, prec:'hisna', src:'gurs', disp:'GURS: ' + (r.label || ''), warn:r.warn || '' };
+      } catch(e){ /* poskus z naslednjim imenom */ }
+    }
+    return null;
   }
   const done = (k, res) => { R.lastOk = Date.now(); setStatus('ok'); remember(k, res); return res; };
   async function lookup(an, k){
