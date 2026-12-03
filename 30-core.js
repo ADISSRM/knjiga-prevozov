@@ -297,14 +297,15 @@ function geo(text){
   // 2a) register naslovov GURS (lokalni indeks): ulica ali naselje + hišna številka (+ dodatek); šele za ročno preverjenimi naslovi (naslovi.json)
   if (GURS_HOOK.lookup){ const gh = GURS_HOOK.lookup(text); if (gh) return { kind:'addr', key:'g:' + gh.key, lat:gh.lat, lon:gh.lon, label:gh.label, naselje:'', src:'gurs' }; }
   // 2b) ulica v Brežicah brez imena kraja (»Cankarjeva 5«, »Levstikova 12«): središče Brežic, ne »neznan naslov«
-  { const hs = BR_STREET_IDX.find(x => t === x || t.startsWith(x + ' ') || t.startsWith(x + ',')); const sb = hs && SET_IDX.find(x => x.nn === 'brezice');
+  { const startsWithSettlement = SET_IDX.some(s => t === s.nn || t.startsWith(s.nn + ' ') || t.startsWith(s.nn + ','));
+    const hs = !startsWithSettlement && BR_STREET_IDX.find(x => t === x || t.startsWith(x + ' ') || t.startsWith(x + ',')); const sb = hs && SET_IDX.find(x => x.nn === 'brezice');
     if (sb){ const pt = settlementPoint(sb); return { kind:'naselje', key:'n:' + sb.n, lat:pt.lat, lon:pt.lon, label:sb.n, naselje:sb.n }; } }
   // 3) naselje: zadnja omemba v besedilu, najdaljše ime
   let best = null;
   for (const s of SET_IDX){
     const m = s.re.exec(t); if (!m) continue;
     const pos = m.index + m[1].length;
-    if (!best || pos > best.pos || (pos === best.pos && s.nn.length > best.s.nn.length)) best = { s, pos };
+    if (!best || s.nn.length > best.s.nn.length || (s.nn.length === best.s.nn.length && pos > best.pos)) best = { s, pos };
   }
   if (best){ const pt = settlementPoint(best.s); return { kind:'naselje', key:'n:'+best.s.n, lat:pt.lat, lon:pt.lon, label:best.s.n, naselje:best.s.n }; }
   // 4) večje mesto izven občine (Ljubljana, Novo mesto, Krško …): središče mesta; zadnja omemba v besedilu

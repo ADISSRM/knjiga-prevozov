@@ -1,0 +1,11 @@
+{
+  // Lokalni preizkus: npx wrangler dev --config wrangler.jsonc
+  "name": "knjiga-prevozov-site",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist-site",
+    "binding": "ASSETS"
+  },
+  "observability": { "enabled": true }
+}

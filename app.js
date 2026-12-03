@@ -6,10 +6,10 @@
    ali uvozi CSV naslovov (GURS RPE) v Nastavitve > Naslovi.
    ===================================================================== */
 const SETTLEMENT_RAW =
-'Arnovo selo|45.98|15.54;Artiče|45.94|15.49;Bizeljska vas|46.01|15.70;Bizeljsko|46.02|15.71;Blatno|45.98|15.69;Bojsno|46.03|15.66;Boršt|45.99|15.65;Bračna vas|45.99|15.57;Brezje|45.94|15.57;Brezovica na Bizeljskem|46.03|15.69;'+
+'Arnovo selo|45.98|15.54;Artiče|45.94|15.49;Bizeljska vas|46.01|15.70;Bizeljsko|46.02|15.71;Blatno|45.98|15.69;Bojsno|46.03|15.66;Boršt|45.885|15.549;Bračna vas|45.99|15.57;Brezje|45.94|15.57;Brezovica na Bizeljskem|46.03|15.69;'+
 'Brežice|45.90|15.59;Brvi|45.98|15.59;Bukošek|45.99|15.62;Bukovje|45.99|15.63;Bušeča vas|45.88|15.57;Cerina|45.95|15.52;Cerklje ob Krki|45.89|15.50;Cirnik|45.92|15.50;Cundrovec|45.93|15.62;Curnovec|45.95|15.64;'+
 'Čatež ob Savi|45.89|15.62;Čedem|45.99|15.55;Črešnjice pri Cerkljah|45.88|15.48;Dečno selo|45.86|15.58;Dednja vas|45.86|15.55;Dobeno|45.97|15.65;Dobova|45.90|15.66;Dolenja Pirošica|45.97|15.50;Dolenja vas pri Artičah|45.93|15.48;Dolenje Skopice|45.90|15.54;'+
-'Dramlja|45.97|15.53;Drenovec pri Bukovju|45.99|15.62;Dvorce|45.93|15.48;Gabrje|45.94|15.55;Gaj|45.92|15.51;Gazice|45.93|15.57;Globočice|45.91|15.66;Globoko|45.91|15.48;Glogov brod|45.95|15.58;Gorenja Pirošica|45.98|15.49;'+
+'Dramlja|45.97|15.53;Drenovec pri Bukovju|45.99|15.62;Dvorce|45.93|15.48;Gabrje|45.94|15.55;Gaj|45.92|15.51;Gazice|45.93|15.57;Globočice|45.91|15.66;Globoko|45.955|15.641;Glogov brod|45.95|15.58;Gorenja Pirošica|45.98|15.49;'+
 'Gorenje Skopice|45.91|15.53;Gornji Lenart|45.88|15.58;Gregovce|45.96|15.62;Hrastje|45.92|15.51;Izvir|45.90|15.68;Jereslavec|45.95|15.60;Jesenice|45.86|15.64;Kamence|45.95|15.55;Kapele|45.97|15.61;Koritno|45.97|15.68;'+
 'Kraška vas|45.88|15.54;Križe|45.94|15.65;Krška vas|45.88|15.48;Laze|45.99|15.59;Loče|45.99|15.58;Mala Dolina|45.89|15.54;Mali Cirnik|45.92|15.51;Mali Obrež|45.92|15.62;Mali Vrh|45.92|15.53;Mihalovec|45.87|15.62;'+
 'Mostec|45.91|15.61;Mrzlava vas|45.88|15.49;Nova vas ob Sotli|46.03|15.75;Nova vas pri Mokricah|45.84|15.63;Obrežje|45.86|15.71;Oklukova gora|45.98|15.47;Orešje na Bizeljskem|46.03|15.68;Pavlova vas|46.02|15.69;Pečice|45.94|15.63;Perišče|45.96|15.58;'+
@@ -505,14 +505,15 @@ function geo(text){
   // 2a) register naslovov GURS (lokalni indeks): ulica ali naselje + hišna številka (+ dodatek); šele za ročno preverjenimi naslovi (naslovi.json)
   if (GURS_HOOK.lookup){ const gh = GURS_HOOK.lookup(text); if (gh) return { kind:'addr', key:'g:' + gh.key, lat:gh.lat, lon:gh.lon, label:gh.label, naselje:'', src:'gurs' }; }
   // 2b) ulica v Brežicah brez imena kraja (»Cankarjeva 5«, »Levstikova 12«): središče Brežic, ne »neznan naslov«
-  { const hs = BR_STREET_IDX.find(x => t === x || t.startsWith(x + ' ') || t.startsWith(x + ',')); const sb = hs && SET_IDX.find(x => x.nn === 'brezice');
+  { const startsWithSettlement = SET_IDX.some(s => t === s.nn || t.startsWith(s.nn + ' ') || t.startsWith(s.nn + ','));
+    const hs = !startsWithSettlement && BR_STREET_IDX.find(x => t === x || t.startsWith(x + ' ') || t.startsWith(x + ',')); const sb = hs && SET_IDX.find(x => x.nn === 'brezice');
     if (sb){ const pt = settlementPoint(sb); return { kind:'naselje', key:'n:' + sb.n, lat:pt.lat, lon:pt.lon, label:sb.n, naselje:sb.n }; } }
   // 3) naselje: zadnja omemba v besedilu, najdaljše ime
   let best = null;
   for (const s of SET_IDX){
     const m = s.re.exec(t); if (!m) continue;
     const pos = m.index + m[1].length;
-    if (!best || pos > best.pos || (pos === best.pos && s.nn.length > best.s.nn.length)) best = { s, pos };
+    if (!best || s.nn.length > best.s.nn.length || (s.nn.length === best.s.nn.length && pos > best.pos)) best = { s, pos };
   }
   if (best){ const pt = settlementPoint(best.s); return { kind:'naselje', key:'n:'+best.s.n, lat:pt.lat, lon:pt.lon, label:best.s.n, naselje:best.s.n }; }
   // 4) večje mesto izven občine (Ljubljana, Novo mesto, Krško …): središče mesta; zadnja omemba v besedilu
@@ -988,6 +989,9 @@ const GEOC = (() => {
 
   const PREC = { hisna:'hišna številka', ulica:'samo ulica', nejasno:'kraj ni potrjen', naselje:'središče naselja', ustanova:'ustanova', rocno:'točka na zemljevidu' };
   const RANK = { rocno:0, ustanova:0, hisna:0, ulica:1, nejasno:1, naselje:2 };
+  /* Območje Posavja (Brežice, Krško, Sevnica, Kostanjevica). Če v naslovu ni prepoznanega kraja, se išče TU in ne po vsej državi:
+     ista ulica v drugem kraju je bila doslej najpogostejši vzrok za točko, ki je kilometre stran. */
+  const HOME_BOX = [15.10, 46.16, 15.90, 45.72];
   const exactPrec = p => RANK[p] === 0;
   const worst = (a, b) => (RANK[a] ?? 2) >= (RANK[b] ?? 2) ? a : b;
   const key = t => norm(t).replace(/[,.;]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1028,10 +1032,36 @@ const GEOC = (() => {
   }
   const isPoint = res => res && isFinite(res.lat) && isFinite(res.lon);
 
+  /* ---------- Naslov → ulica, hišna številka, dodatek, kraj (za strukturirano iskanje) ---------- */
+  function parseAddr(text){
+    const raw = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!raw) return { street:'', num:'', add:'', town:'' };
+    const parts = raw.split(',').map(x => x.trim()).filter(Boolean);
+    let town = '', rest = raw;
+    if (parts.length > 1){
+      const tail = parts[parts.length - 1], pm = /^(\d{4})\s+(.+)$/.exec(tail);
+      if (pm){ town = pm[2].trim(); rest = parts.slice(0, -1).join(', '); }          // »… 15, 8250 Brežice«
+      else if (!/\d/.test(tail)){ town = tail.trim(); rest = parts.slice(0, -1).join(', '); }
+    }
+    const clean = rest.replace(/\b\d{4}\b/g, ' ').replace(/\s+/g, ' ').trim();
+    const re = /(?:^|[\s,])(\d{1,4})(?![\d.])\s?([A-Za-z])?(?![A-Za-z0-9])/g;   // zadnja številka: »Ulica 11. novembra 5« → 5
+    let m, last = null;
+    while ((m = re.exec(clean))) last = m;
+    if (!last) return { street:clean, num:'', add:'', town };
+    return { street:clean.slice(0, last.index).replace(/[\s,]+$/, '').trim(), num:last[1], add:(last[2] || '').toLowerCase(), town };
+  }
+
   /* ---------- Nominatim ---------- */
-  function classify(x){
+  /* want = hišna številka iz vnosa. Če se številka v zadetku ne ujema, točka NI hišna številka (samo ulica). */
+  function classify(x, want){
     const a = x.address || {};
-    if (a.house_number || (+x.place_rank >= 28)) return 'hisna';
+    if (a.house_number || (+x.place_rank >= 28)){
+      if (want){
+        const hn = String(a.house_number || '').toLowerCase().replace(/[^a-z0-9]/g, ''), w = String(want).toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (hn && w && hn !== w && !hn.startsWith(w) && !w.startsWith(hn)) return 'ulica';
+      }
+      return 'hisna';
+    }
     if (x.category === 'highway' || x.class === 'highway' || (+x.place_rank >= 26 && +x.place_rank <= 27)) return 'ulica';
     return 'naselje';
   }
@@ -1051,6 +1081,16 @@ const GEOC = (() => {
     let j = null; try { j = await res.json(); } catch(e){ j = null; }
     if (!Array.isArray(j)) throw Object.assign(new Error('Neveljaven odgovor strežnika za naslove.'), { code:'net' });
     return j;
+  }
+  /* Strukturirano iskanje Nominatim (street + city + housenumber) je natančnejše od prostega besedila:
+     hišna številka se ne more »izgubiti« med imenom ustanove in krajem. Uporabi se, ko prosto iskanje vrne samo ulico. */
+  function structuredPath(p, o = {}){
+    const q = ['format=jsonv2', 'addressdetails=1', 'limit=5', 'dedupe=1', 'accept-language=sl', 'countrycodes=' + (o.cc || 'si')];
+    if (p.street) q.push('street=' + encodeURIComponent(p.street));
+    if (p.city) q.push('city=' + encodeURIComponent(p.city));
+    if (p.num) q.push('housenumber=' + encodeURIComponent(p.num));
+    if (GC.email) q.push('email=' + encodeURIComponent(GC.email));
+    return '/search?' + q.join('&');
   }
   function searchPath(q, o = {}){
     const p = ['format=jsonv2', 'addressdetails=1', 'limit=5', 'dedupe=1', 'accept-language=sl', 'countrycodes=' + (o.cc || 'si'), 'q=' + encodeURIComponent(q)];
@@ -1079,15 +1119,26 @@ const GEOC = (() => {
     if (an.mode === 'import') return Promise.resolve({ lat:an.g.lat, lon:an.g.lon, prec:'hisna', src:an.g.src === 'gurs' ? 'gurs' : 'uvoz' });
     if (an.mode === 'unknown') return Promise.reject(Object.assign(new Error('Naslov ni prepoznan: dodaj kraj ali hišno številko.'), { code:'unknown' }));
     if (an.mode === 'settlement') return Promise.resolve({ lat:an.g.lat, lon:an.g.lon, prec:'naselje', src:'naselje', warn:'brez hišne številke' });
+    let stale = null;   // prej shranjena točka, ki NI hišna številka (samo ulica/središče): poskusi jo izboljšati, uporabi pa jo, če omrežja ni
     if (!o.fresh){
       if (mem.has(k)) return Promise.resolve(mem.get(k));
-      const pg = patientHit(k); if (pg) return Promise.resolve({ lat:pg.lat, lon:pg.lon, prec:pg.prec || 'hisna', src:pg.src || 'osm' });
+      const pg = patientHit(k);
+      if (pg){
+        const p0 = { lat:pg.lat, lon:pg.lon, prec:pg.prec || 'hisna', src:pg.src || 'osm' };
+        if (exactPrec(p0.prec)) return Promise.resolve(p0);
+        stale = p0;
+      }
     }
     if (!enabled()) return Promise.reject(Object.assign(new Error('Iskanje naslovov je izklopljeno (Nastavitve → Izračun).'), { code:'off' }));
     if (!(nomOn() && Date.now() >= coolUntil) && !addrovaUp()) return Promise.reject(Object.assign(new Error((nomOn() ? R.err : '') || (addrovaOn() ? (ADDROVA.info().err || 'Addrova trenutno ni na voljo.') : '') || 'Iskanje naslovov počiva (omejitev strežnika).'), { code:'limit' }));
     if (inflight.has(k)) return inflight.get(k);
     if ((neg.get(k) || 0) > Date.now() && !o.fresh) return Promise.reject(Object.assign(new Error('Naslova ni mogoče najti v OpenStreetMap: dodaj kraj ali popravi zapis.'), { code:'unknown' }));
-    const p = queue(() => lookup(an, k)).catch(e => { if (e.code === 'unknown') neg.set(k, Date.now() + 600000); else { R.errors++; setStatus('error', e.message); } throw e; }).finally(() => inflight.delete(k));
+    const p = queue(() => lookup(an, k)).then(r => (stale && (RANK[r.prec] ?? 2) > (RANK[stale.prec] ?? 2)) ? stale : r).catch(e => {
+      if (e.code === 'unknown') neg.set(k, Date.now() + 600000);
+      else { R.errors++; setStatus('error', e.message); }
+      if (stale && ['off', 'net', 'limit', 'blocked'].includes(e.code)){ R.lastOk = Date.now(); return stale; }   // brez omrežja ostane stara točka
+      throw e;
+    }).finally(() => inflight.delete(k));
     inflight.set(k, p); return p;
   }
   const placeQ = an => { const cen = an.cen; let q = an.t; const town = String((cen && cen.label) || '').split(' - ')[0]; if (cen && town && !norm(q).includes(norm(town))) q += ', ' + town; return q; };
@@ -1102,18 +1153,24 @@ const GEOC = (() => {
     if (!an || an.mode !== 'search') return null;               // 'import', 'poi', 'settlement' ne potrebujejo poizvedbe
     if (isHr(an)) return null;                                  // naslov zunaj Slovenije: brez poizvedbe (zahteva 7)
     const cen = an.cen && isFinite(+an.cen.lat) && isFinite(+an.cen.lon) ? an.cen : null;
+    const pa = parseAddr(an.t);
+    const town = pa.town || (an.g && an.g.kind === 'naselje' ? an.g.label : '') || (cen && cen.label) || '';
+    const maxOff = cen ? (cen.kind === 'mesto' ? 60 : 60) : 0;
+    /* Strukturiran vnos (ulica, naselje, številka) je natančnejši od prostega besedila: ime ustanove pred naslovom ne zmede iskanja. */
+    const inp = (pa.street && pa.num) ? { u:pa.street, n:town, h:pa.num, d:pa.add } : an.t;
     try {
-      const r = await GURS.remote(an.t, { naselje: (an.g && an.g.kind === 'naselje' ? an.g.label : '') });
-      if (!r || !isFinite(r.lat) || !isFinite(r.lon)) return null;
-      if (cen && dkm(r.lat, r.lon, cen.lat, cen.lon) > (cen.kind === 'mesto' ? 16 : 9)) return null;   // zadetek v drugem kraju: ne zaupaj
-      return { lat:r.lat, lon:r.lon, prec:'hisna', src:'gurs', disp:'GURS: ' + (r.label || '') };
+      const r = await GURS.remote(inp, { naselje:town, cen, maxOff });
+      if (!r || !isFinite(r.lat) || !isFinite(r.lon) || r.prec !== 'hisna') return null;   // samo prava hišna številka
+      if (cen && dkm(r.lat, r.lon, cen.lat, cen.lon) > 60) return null;   // zadetek v drugem kraju: ne zaupaj (velikodušno, ker so središča naselij lahko nenatančna)
+      if (!cen && dkm(r.lat, r.lon, BASE_POI.lat, BASE_POI.lon) > 90) return null;   // kraj ni prepoznan: ne sprejmi točke po vsej državi
+      return { lat:r.lat, lon:r.lon, prec:'hisna', src:'gurs', disp:'GURS: ' + (r.label || ''), warn:r.warn || '' };
     } catch(e){ return null; }
   }
   /* v2_13: Addrova (GURS) pred Nominatimom. Napaka Addrova ni usodna, če je na voljo drug vir. */
   async function viaAddrova(an){
     if (!addrovaUp() || isHr(an)) return null;
     const cen = an.cen;
-    try { return await ADDROVA.find(placeQ(an), { cen, maxOff:cen ? (cen.kind === 'mesto' ? 16 : 9) : undefined, noPlace:!cen }); }
+    try { return await ADDROVA.find(placeQ(an), { cen, maxOff:cen ? (cen.kind === 'mesto' ? 30 : 30) : undefined, noPlace:!cen }); }
     catch(e){ if (!nomUp()) throw e; return null; }
   }
   const done = (k, res) => { R.lastOk = Date.now(); setStatus('ok'); remember(k, res); return res; };
@@ -1128,27 +1185,44 @@ const GEOC = (() => {
     if (ah && (RANK[ah.prec] ?? 2) < (RANK[o.prec] ?? 2)) return done(k, ah);   // Addrova ima ulico, OSM samo kraj
     return o;
   }
+  /* Iz seznama Nominatim zadetkov izbere prvega, ki ni v drugem kraju in (če je znan) ima pravo hišno številko. */
+  function hitFrom(list, cen, maxOff, want, hasCen){
+    for (const x of list){
+      const lat = +x.lat, lon = +x.lon; if (!isFinite(lat) || !isFinite(lon)) continue;
+      if (cen && dkm(lat, lon, cen.lat, cen.lon) > maxOff) continue;
+      return { lat, lon, prec:classify(x, want), src:'osm', disp:String(x.display_name || '').slice(0, 160), hasCen:!!hasCen };
+    }
+    return null;
+  }
   async function lookupOsm(an, k){
     const cen = an.cen, g = an.g, hr = HR_TOWN.test(an.t) || (g.kind === 'mesto' && HR_TOWN.test(g.label || ''));
+    const pa = parseAddr(an.t), want = pa.num || '';
     let q = an.t;
     const town = String((cen && cen.label) || '').split(' - ')[0];
     if (cen && town && !norm(q).includes(norm(town))) q += ', ' + town;       // »Cankarjeva 5« brez kraja → naselje, ki ga je app prepoznala
     const o = { cc:hr ? 'hr' : (cen ? 'si' : 'si,hr'), bias:!cen && !hr };
+    const maxOff = cen ? (cen.kind === 'mesto' ? 30 : 30) : 1e9;
     let list = [];
     if (cen){ const dLon = cen.kind === 'mesto' ? 0.14 : 0.09, dLat = cen.kind === 'mesto' ? 0.1 : 0.065; list = await http(searchPath(q, { ...o, box:[cen.lon - dLon, cen.lat + dLat, cen.lon + dLon, cen.lat - dLat] })); }
+    else if (!hr) list = await http(searchPath(q, { ...o, box:HOME_BOX }));   // kraj ni prepoznan: išči v Posavju, ne po vsej državi
     if (!list.length) list = await http(searchPath(q, o));
-    const maxOff = cen ? (cen.kind === 'mesto' ? 16 : 9) : 1e9;
-    let hit = null;
-    for (const x of list){
-      const lat = +x.lat, lon = +x.lon; if (!isFinite(lat) || !isFinite(lon)) continue;
-      if (cen && dkm(lat, lon, cen.lat, cen.lon) > maxOff) continue;       // zadetek v drugem kraju (npr. isto ime ulice drugje): ne zaupaj
-      hit = { lat, lon, prec:classify(x), src:'osm', disp:String(x.display_name || '').slice(0, 160) }; break;
+    let hit = hitFrom(list, cen, maxOff, want, !!cen);
+    /* Prosto iskanje je vrnilo samo ulico ali središče: poskusi še strukturirano (ulica + kraj + hišna številka),
+       kjer se hišna številka ne izgubi v imenu ustanove. Boljši zadetek zamenja slabšega. */
+    if (hit && !exactPrec(hit.prec) && want && pa.street && town && !hr){
+      try {
+        const l2 = await http(structuredPath({ street:pa.street, city:town, num:want }, { cc:'si' }));
+        const h2 = hitFrom(l2, cen, maxOff, want, !!cen);
+        if (h2 && (!hit || (RANK[h2.prec] ?? 2) < (RANK[hit.prec] ?? 2))) hit = h2;
+      } catch(e){}
     }
     let res;
     if (hit){
+      delete hit.hasCen;
       if (!cen && hit.prec !== 'naselje'){ hit.prec = 'nejasno'; hit.warn = 'kraj ni naveden ali prepoznan: preveri točko na zemljevidu'; }
       else if (hit.prec === 'naselje') hit.warn = 'OSM nima ulice ali hišne številke';
       else if (hit.prec === 'ulica') hit.warn = 'OSM nima te hišne številke (točka je na ulici)';
+      else if (hit.prec === 'hisna' && !cen) hit.warn = 'kraj ni naveden: preveri, da je točka v pravem naselju';
       res = hit;
     } else if (cen){
       res = { lat:cen.lat, lon:cen.lon, prec:'naselje', src:'naselje', warn:'naslova ni v OSM: uporabljeno središče naselja' };
@@ -1177,6 +1251,17 @@ const GEOC = (() => {
   /* Točka ustanove ali klinike: iskanje po imenu ali naslovu SAMO v bližini znane točke (maxKm), da isto ime drugje ne zavede.
      Vrne { lat, lon, prec, disp } (prec: hisna | ulica) ali null, če OSM nima dovolj natančnega zadetka (središče naselja ni dovolj). */
   async function placeSearch(q, near, maxKm){
+    /* Ustanove in klinike: uradni register naslovov GURS je prvi vir (točna hišna številka v stavbi),
+       ne šele ime ustanove v OSM. Velja le zadetek znotraj maxKm od znane točke ustanove. */
+    if (typeof GURS !== 'undefined' && typeof GURS.remote === 'function'){
+      try {
+        const g = await GURS.remote(q, { cen:near, maxOff:maxKm });
+        if (g && g.prec === 'hisna' && isFinite(g.lat) && isFinite(g.lon) && dkm(g.lat, g.lon, near.lat, near.lon) <= maxKm){
+          R.lastOk = Date.now(); setStatus('ok');
+          return { lat:g.lat, lon:g.lon, prec:'hisna', disp:'GURS: ' + (g.label || q).slice(0, 140) };
+        }
+      } catch(e){}
+    }
     if (addrovaUp()){
       try {
         const a = await queue(() => ADDROVA.find(q, { near, maxKm }));
@@ -1223,7 +1308,7 @@ const GEOC = (() => {
   /* Ob odjavi pozabi vse naslove iz pomnilnika (točke pacientov ostanejo samo v njihovem zapisu v bazi). */
   function forget(){ clear(); wait.length = 0; }
   const info = () => ({ configured:!!base(), on:enabled(), auto:auto(), status:R.status, err:R.err, calls:R.calls, errors:R.errors, cached:mem.size, queued:wait.length + (running ? 1 : 0), lastOk:R.lastOk, cooling:Math.max(0, coolUntil - Date.now()), host:(() => { try { return new URL(base()).host; } catch(e){ return ''; } })() });
-  Object.assign(R, { enabled, auto, resolve, analyse, classify, setFix, clearFix, hasFix, test, clear, forget, info, key, PREC, RANK, exactPrec, worst, searchPath, isPoint, dkm, placeSearch, placeFind });
+  Object.assign(R, { enabled, auto, resolve, analyse, classify, parseAddr, setFix, clearFix, hasFix, test, clear, forget, info, key, PREC, RANK, exactPrec, worst, searchPath, structuredPath, isPoint, dkm, placeSearch, placeFind });
   return R;
 })();
 
@@ -1258,7 +1343,13 @@ const PGEO = (() => {
     });
     return out;
   }
-  const missing = () => items().filter(i => !pgOf(i.key) && !tried.has(i.key));
+  /* Manjka točka ALI je obstoječa točka samo ulica/središče naselja (ne hišna številka): taka točka se poskusi izboljšati
+     z uradnim registrom GURS (placeSearch ga zdaj vpraša prvega). Ročne in iz datoteke uvožene točke so zaščitene in se ne dotaknejo. */
+  const missing = () => items().filter(i => {
+    if (tried.has(i.key)) return false;
+    const g = pgOf(i.key);
+    return !g || (g[2] && g[2] !== 'hisna' && g[2] !== 'rocno' && g[2] !== 'ustanova');
+  });
   const info = () => ({ ...st, missing:missing().length, have:Object.keys((S && S.placeGeo) || {}).length });
   /* Poišče manjkajoče točke (ali vse, če force). Ob omejitvi strežnika ali izpadu povezave se ustavi; naslednjič nadaljuje. */
   async function run(o = {}){
@@ -8373,12 +8464,17 @@ const GURS = (() => {
       const sx = x.replace(SUF, '').replace(/\s+/g, ' ').trim(), sy = y.replace(SUF, '').replace(/\s+/g, ' ').trim();
       return !!sx && !!sy && sx === sy;
     }
-    function pick(list, f, loose){
+    const dkm = (a, b, c, d) => { const r = x => x * Math.PI / 180, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
+    /* Izbere vrstico iz odgovora. Če je znano naselje (o.cen), vzame NAJBLIŽJO to naselju in zavrne zadetke dlje od o.maxOff:
+       tako ista ulica ali hišna številka v drugem kraju ne more več postati točka, ki je kilometre stran. */
+    function pick(list, f, loose, o){
+      o = o || {};
       const ud = String(f.d || '').toLowerCase();
       const un = nk(f.u || '');
+      const found = [];
       for (const x of list){
         const pr = (x && x.properties) || x || {};
-        if (loose){ if (!pr.ULICA_NAZIV || !streetEq(pr.ULICA_NAZIV, f.u)) continue; }
+        if (loose){ if (f.u && !streetEq(pr.ULICA_NAZIV, f.u)) continue; }
         else if (nk(pr.ULICA_NAZIV || '') !== un) continue;
         if (String(pr.HS_DODATEK || '').toLowerCase() !== ud) continue;
         if (+pr.HS_STEVILKA !== +f.h) continue;
@@ -8387,11 +8483,32 @@ const GURS = (() => {
         let ll = null;
         try { ll = d96ToWgs84(e, nn); } catch(err){ ll = null; }
         if (!ll || !okPt(ll.lat, ll.lon)) continue;
-        const lab = (pr.ULICA_NAZIV ? pr.ULICA_NAZIV + ' ' : '') + pr.HS_STEVILKA + (pr.HS_DODATEK || '') + ', ' + (pr.NASELJE_NAZIV || f.n);
-        return { lat:+ll.lat.toFixed(6), lon:+ll.lon.toFixed(6), label:lab, eid:String(pr.EID_NASLOV || ''),
-                 obcina:String(pr.OBCINA_NAZIV || f.o || ''), prec:'hisna', src:'gurs', at:new Date().toISOString() };
+        const d = o.cen && isFinite(+o.cen.lat) && isFinite(+o.cen.lon) ? dkm(ll.lat, ll.lon, +o.cen.lat, +o.cen.lon) : 0;
+        const tol = Math.max(o.maxOff || 0, 60);                              // središča naselij so lahko nenatančna, zato velikodušno
+        if (o.cen && tol && d > tol) continue;                 // zadetek v drugem kraju: ne zaupaj
+        const pr2 = pr, lab = (pr2.ULICA_NAZIV ? pr2.ULICA_NAZIV + ' ' : '') + pr2.HS_STEVILKA + (pr2.HS_DODATEK || '') + ', ' + (pr2.NASELJE_NAZIV || f.n);
+        found.push({ d, lat:+ll.lat.toFixed(6), lon:+ll.lon.toFixed(6), label:lab, eid:String(pr2.EID_NASLOV || ''),
+          obcina:String(pr2.OBCINA_NAZIV || f.o || ''), posta:String(pr2.POSTNI_OKOLIS_NAZIV || ''), naselje:String(pr2.NASELJE_NAZIV || f.n || ''),
+          ulica:String(pr2.ULICA_NAZIV || ''), prec:'hisna', src:'gurs', at:new Date().toISOString() });
       }
-      return null;
+      if (!found.length) return null;
+      found.sort((a, b) => a.d - b.d);
+      const best = found[0]; delete best.d;
+      const streets = new Set(found.map(x => nk(x.ulica)));
+      if (streets.size > 1) best.warn = f.u ? 'v registru je več enakih naslovov: preveri točko' : 'hišna številka je v več ulicah tega naselja: preveri točko';
+      return best;
+    }
+    /* Ohlapen zapis: '_' v CQL LIKE pomeni kateri koli znak. Tako najdemo tudi naslov, vpisan brez šumnikov
+       (»Cernelceva cesta 8« → Černelčeva) ali z malo začetnico (»dobova 25« → Dobova). */
+    const wildName = s => String(s == null ? '' : s).trim().split(/\s+/).map(w => !w ? w : (/^[a-z]/.test(w) ? '_' : w[0]) + w.slice(1).replace(/[csz]/gi, '_')).join(' ');
+    function cqlLoose(f){
+      const p = [];
+      if (f.o) p.push("OBCINA_NAZIV LIKE '" + esc(wildName(f.o)) + "'");
+      if (f.n) p.push("NASELJE_NAZIV LIKE '" + esc(wildName(f.n)) + "'");
+      if (f.u) p.push("ULICA_NAZIV LIKE '" + esc(wildName(f.u)) + "'");
+      p.push('HS_STEVILKA=' + (+f.h));
+      if (f.d) p.push("HS_DODATEK LIKE '" + esc(wildName(f.d)) + "'");
+      return p.join(' AND ');
     }
 
     /* ---- glavni vstop: GURS.remote('Kajuhova 8, Brežice') ali GURS.remote({n,u,h}) ---- */
@@ -8405,24 +8522,39 @@ const GURS = (() => {
       const ok = !!hit && isFinite(hit.lat) && isFinite(hit.lon);
       const age = ok ? (Date.now() - Date.parse(hit.at || 0)) : Infinity;
       if (ok && o.recheck !== true && age < TTL){ R.hits++; return Object.assign({}, hit, { cached:true }); }
-      const got = await query(f);
+      const got = await query(f, o);
       if (got){ dbPut(k, got); return got; }
       if (ok){ R.hits++; return Object.assign({}, hit, { cached:true, stale:true }); }   // staro je boljše kot nič
       return null;
     }
 
-    /* ---- ena ali dve poizvedbi: točna ulica, nato ohlapna ("Kajuhova" = "Kajuhova ulica") ---- */
-    async function query(f){
-      const list = await feats(f);
-      const got = list ? pick(list, f, false) : null;
+    /* ---- več poizvedb, od najožje do najširše; vsaka izbere najbližjo vrstico znanemu naselju ---- */
+    async function query(f, o){
+      o = o || {};
+      const tryQ = async (fields, loose, filter) => {
+        const list = await feats(fields, filter);
+        return list && list.length ? pick(list, fields, !!loose, o) : null;
+      };
+      let got = await tryQ(f, false);
       if (got) return got;
-      if (!f.u) return null;
-      const l2 = await feats(Object.assign({}, f, { u:'' }));     // ista številka, ista hišna, brez ulice
-      return l2 ? pick(l2, f, true) : null;
+      if (f.n){                                                     // »Dobova 25«: hišna številka v naselju, tudi če ulice ni vpisanega
+        got = await tryQ(f, true, cql(Object.assign({}, f, { u:'' })));
+        if (got && (!got.warn || f.u)) return got;                  // če je številka v več ulicah in ulica ni bila vpisana, ne ugibamo
+      }
+      if (f.u && f.n){                                              // ulica + številka brez naselja (naselje ni prepoznano)
+        got = await tryQ(Object.assign({}, f, { n:'', o:'' }), false);
+        if (got) return got;
+      }
+      got = await tryQ(f, false, cqlLoose(f));                      // brez šumnikov / mala začetnica
+      if (got) return got;
+      if (f.n){ got = await tryQ(f, true, cqlLoose(Object.assign({}, f, { u:'' })));
+        if (got && got.warn && !f.u) got = null; }
+      return got || null;
     }
-    async function feats(f){
+    async function feats(f, filter){
       if (typeof fetch !== 'function') return null;
-      const url = API + '?filter=' + encodeURIComponent(cql(f)) + '&limit=10&f=application/json';
+      const lim = filter ? 40 : 10;
+      const url = API + '?filter=' + encodeURIComponent(filter || cql(f)) + '&limit=' + lim + '&f=application/json';
       R.calls++;
       let ac = null, to = 0;
       try {
@@ -8564,7 +8696,7 @@ const ADDROVA = (() => {
     for (const x of j.results){
       const loc = x && x.location, lat = loc ? +loc.lat : NaN, lon = loc ? +loc.lon : NaN;
       if (!isFinite(lat) || !isFinite(lon) || !GURS.okPt(lat, lon)) continue;
-      if (o.cen && dkm(lat, lon, o.cen.lat, o.cen.lon) > (o.maxOff || 9)) continue;
+      if (o.cen && dkm(lat, lon, o.cen.lat, o.cen.lon) > (o.maxOff || 30)) continue;
       if (o.near && dkm(lat, lon, o.near.lat, o.near.lon) > (o.maxKm || 12)) continue;
       let pr = precOf(x, q); if (pr.prec === 'naselje' && !o.allowCentroid) continue;
       if (o.noPlace && pr.prec === 'hisna' && String(x.confidence_level || '') !== 'high') pr = { prec:'nejasno', warn:'kraj ni naveden ali prepoznan: preveri točko na zemljevidu' };   // enako pravilo kot za OSM

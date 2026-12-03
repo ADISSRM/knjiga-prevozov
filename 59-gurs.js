@@ -426,12 +426,17 @@ const GURS = (() => {
       const sx = x.replace(SUF, '').replace(/\s+/g, ' ').trim(), sy = y.replace(SUF, '').replace(/\s+/g, ' ').trim();
       return !!sx && !!sy && sx === sy;
     }
-    function pick(list, f, loose){
+    const dkm = (a, b, c, d) => { const r = x => x * Math.PI / 180, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
+    /* Izbere vrstico iz odgovora. Če je znano naselje (o.cen), vzame NAJBLIŽJO to naselju in zavrne zadetke dlje od o.maxOff:
+       tako ista ulica ali hišna številka v drugem kraju ne more več postati točka, ki je kilometre stran. */
+    function pick(list, f, loose, o){
+      o = o || {};
       const ud = String(f.d || '').toLowerCase();
       const un = nk(f.u || '');
+      const found = [];
       for (const x of list){
         const pr = (x && x.properties) || x || {};
-        if (loose){ if (!pr.ULICA_NAZIV || !streetEq(pr.ULICA_NAZIV, f.u)) continue; }
+        if (loose){ if (f.u && !streetEq(pr.ULICA_NAZIV, f.u)) continue; }
         else if (nk(pr.ULICA_NAZIV || '') !== un) continue;
         if (String(pr.HS_DODATEK || '').toLowerCase() !== ud) continue;
         if (+pr.HS_STEVILKA !== +f.h) continue;
@@ -440,11 +445,32 @@ const GURS = (() => {
         let ll = null;
         try { ll = d96ToWgs84(e, nn); } catch(err){ ll = null; }
         if (!ll || !okPt(ll.lat, ll.lon)) continue;
-        const lab = (pr.ULICA_NAZIV ? pr.ULICA_NAZIV + ' ' : '') + pr.HS_STEVILKA + (pr.HS_DODATEK || '') + ', ' + (pr.NASELJE_NAZIV || f.n);
-        return { lat:+ll.lat.toFixed(6), lon:+ll.lon.toFixed(6), label:lab, eid:String(pr.EID_NASLOV || ''),
-                 obcina:String(pr.OBCINA_NAZIV || f.o || ''), prec:'hisna', src:'gurs', at:new Date().toISOString() };
+        const d = o.cen && isFinite(+o.cen.lat) && isFinite(+o.cen.lon) ? dkm(ll.lat, ll.lon, +o.cen.lat, +o.cen.lon) : 0;
+        const tol = Math.max(o.maxOff || 0, 60);                              // središča naselij so lahko nenatančna, zato velikodušno
+        if (o.cen && tol && d > tol) continue;                 // zadetek v drugem kraju: ne zaupaj
+        const pr2 = pr, lab = (pr2.ULICA_NAZIV ? pr2.ULICA_NAZIV + ' ' : '') + pr2.HS_STEVILKA + (pr2.HS_DODATEK || '') + ', ' + (pr2.NASELJE_NAZIV || f.n);
+        found.push({ d, lat:+ll.lat.toFixed(6), lon:+ll.lon.toFixed(6), label:lab, eid:String(pr2.EID_NASLOV || ''),
+          obcina:String(pr2.OBCINA_NAZIV || f.o || ''), posta:String(pr2.POSTNI_OKOLIS_NAZIV || ''), naselje:String(pr2.NASELJE_NAZIV || f.n || ''),
+          ulica:String(pr2.ULICA_NAZIV || ''), prec:'hisna', src:'gurs', at:new Date().toISOString() });
       }
-      return null;
+      if (!found.length) return null;
+      found.sort((a, b) => a.d - b.d);
+      const best = found[0]; delete best.d;
+      const streets = new Set(found.map(x => nk(x.ulica)));
+      if (streets.size > 1) best.warn = f.u ? 'v registru je več enakih naslovov: preveri točko' : 'hišna številka je v več ulicah tega naselja: preveri točko';
+      return best;
+    }
+    /* Ohlapen zapis: '_' v CQL LIKE pomeni kateri koli znak. Tako najdemo tudi naslov, vpisan brez šumnikov
+       (»Cernelceva cesta 8« → Černelčeva) ali z malo začetnico (»dobova 25« → Dobova). */
+    const wildName = s => String(s == null ? '' : s).trim().split(/\s+/).map(w => !w ? w : (/^[a-z]/.test(w) ? '_' : w[0]) + w.slice(1).replace(/[csz]/gi, '_')).join(' ');
+    function cqlLoose(f){
+      const p = [];
+      if (f.o) p.push("OBCINA_NAZIV LIKE '" + esc(wildName(f.o)) + "'");
+      if (f.n) p.push("NASELJE_NAZIV LIKE '" + esc(wildName(f.n)) + "'");
+      if (f.u) p.push("ULICA_NAZIV LIKE '" + esc(wildName(f.u)) + "'");
+      p.push('HS_STEVILKA=' + (+f.h));
+      if (f.d) p.push("HS_DODATEK LIKE '" + esc(wildName(f.d)) + "'");
+      return p.join(' AND ');
     }
 
     /* ---- glavni vstop: GURS.remote('Kajuhova 8, Brežice') ali GURS.remote({n,u,h}) ---- */
@@ -458,24 +484,39 @@ const GURS = (() => {
       const ok = !!hit && isFinite(hit.lat) && isFinite(hit.lon);
       const age = ok ? (Date.now() - Date.parse(hit.at || 0)) : Infinity;
       if (ok && o.recheck !== true && age < TTL){ R.hits++; return Object.assign({}, hit, { cached:true }); }
-      const got = await query(f);
+      const got = await query(f, o);
       if (got){ dbPut(k, got); return got; }
       if (ok){ R.hits++; return Object.assign({}, hit, { cached:true, stale:true }); }   // staro je boljše kot nič
       return null;
     }
 
-    /* ---- ena ali dve poizvedbi: točna ulica, nato ohlapna ("Kajuhova" = "Kajuhova ulica") ---- */
-    async function query(f){
-      const list = await feats(f);
-      const got = list ? pick(list, f, false) : null;
+    /* ---- več poizvedb, od najožje do najširše; vsaka izbere najbližjo vrstico znanemu naselju ---- */
+    async function query(f, o){
+      o = o || {};
+      const tryQ = async (fields, loose, filter) => {
+        const list = await feats(fields, filter);
+        return list && list.length ? pick(list, fields, !!loose, o) : null;
+      };
+      let got = await tryQ(f, false);
       if (got) return got;
-      if (!f.u) return null;
-      const l2 = await feats(Object.assign({}, f, { u:'' }));     // ista številka, ista hišna, brez ulice
-      return l2 ? pick(l2, f, true) : null;
+      if (f.n){                                                     // »Dobova 25«: hišna številka v naselju, tudi če ulice ni vpisanega
+        got = await tryQ(f, true, cql(Object.assign({}, f, { u:'' })));
+        if (got && (!got.warn || f.u)) return got;                  // če je številka v več ulicah in ulica ni bila vpisana, ne ugibamo
+      }
+      if (f.u && f.n){                                              // ulica + številka brez naselja (naselje ni prepoznano)
+        got = await tryQ(Object.assign({}, f, { n:'', o:'' }), false);
+        if (got) return got;
+      }
+      got = await tryQ(f, false, cqlLoose(f));                      // brez šumnikov / mala začetnica
+      if (got) return got;
+      if (f.n){ got = await tryQ(f, true, cqlLoose(Object.assign({}, f, { u:'' })));
+        if (got && got.warn && !f.u) got = null; }
+      return got || null;
     }
-    async function feats(f){
+    async function feats(f, filter){
       if (typeof fetch !== 'function') return null;
-      const url = API + '?filter=' + encodeURIComponent(cql(f)) + '&limit=10&f=application/json';
+      const lim = filter ? 40 : 10;
+      const url = API + '?filter=' + encodeURIComponent(filter || cql(f)) + '&limit=' + lim + '&f=application/json';
       R.calls++;
       let ac = null, to = 0;
       try {
@@ -617,7 +658,7 @@ const ADDROVA = (() => {
     for (const x of j.results){
       const loc = x && x.location, lat = loc ? +loc.lat : NaN, lon = loc ? +loc.lon : NaN;
       if (!isFinite(lat) || !isFinite(lon) || !GURS.okPt(lat, lon)) continue;
-      if (o.cen && dkm(lat, lon, o.cen.lat, o.cen.lon) > (o.maxOff || 9)) continue;
+      if (o.cen && dkm(lat, lon, o.cen.lat, o.cen.lon) > (o.maxOff || 30)) continue;
       if (o.near && dkm(lat, lon, o.near.lat, o.near.lon) > (o.maxKm || 12)) continue;
       let pr = precOf(x, q); if (pr.prec === 'naselje' && !o.allowCentroid) continue;
       if (o.noPlace && pr.prec === 'hisna' && String(x.confidence_level || '') !== 'high') pr = { prec:'nejasno', warn:'kraj ni naveden ali prepoznan: preveri točko na zemljevidu' };   // enako pravilo kot za OSM

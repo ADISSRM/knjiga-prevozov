@@ -1,0 +1,8 @@
+{
+  "siteId": "2cd4368b-13e3-44cc-a986-e4ceae925abc",
+  "name": "Knjiga reševalnih prevozov",
+  "productionUrl": "https://knjiga-resevalnih-prevozov-ym1c6y.freebuff.site",
+  "previewUrl": "https://knjiga-resevalnih-prevozov-ym1c6y-preview.freebuff.site",
+  "build": "node run.js && ./build-site.sh",
+  "deploy": "sites_deploy environment=production manifestPath=site.manifest.json"
+}
