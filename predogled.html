@@ -155,7 +155,9 @@ textarea{resize:vertical;min-height:70px}
 .auth-art p{color:var(--rail-dim);max-width:44ch;margin:14px 0 0}
 .auth-art svg.route{position:absolute;right:clamp(16px,4vw,48px);top:clamp(110px,18vh,190px);width:min(520px,86%);opacity:.95;pointer-events:none}
 .auth-art .brand{padding:0}
-.auth-art .logobar{align-self:flex-start}
+.auth-art .logobar{align-self:flex-start;opacity:.95}
+.auth-art .logobar i{background:rgba(255,255,255,.25)}
+.auth-art .logoitem .lf{color:rgba(255,255,255,.85)}
 .auth-form{display:flex;align-items:center;justify-content:center;padding:28px;padding-right:max(28px,env(safe-area-inset-right,0px))}
 .auth-card{width:min(400px,100%);display:flex;flex-direction:column;gap:14px}
 .auth-card h2{font-size:26px;font-weight:800}
@@ -518,11 +520,11 @@ li.w-bend::marker{color:var(--accent)} li.w-bad::marker{color:var(--bad)}
 .dotbadge{position:absolute;top:5px;right:calc(50% - 16px);width:8px;height:8px;border-radius:50%;background:var(--accent)}
 
 /* ---------- V2: logotipi ---------- */
-.logobar{display:flex;align-items:center;gap:10px;background:#fff;border-radius:12px;padding:7px 12px;min-height:44px;align-self:flex-start;max-width:100%;flex-wrap:wrap}
-.logobar i{width:1px;align-self:stretch;background:#D6DCE7}
+.logobar{display:flex;align-items:center;gap:12px;background:transparent;border:0;border-radius:0;padding:0;min-height:auto;align-self:flex-start;max-width:100%;flex-wrap:wrap;opacity:.85}
+.logobar i{width:1px;align-self:stretch;background:var(--line-2);opacity:.6}
 .logoitem{display:inline-flex;align-items:center}
-.logoitem img{height:30px;width:auto;max-width:150px;object-fit:contain;display:block}
-.logoitem .lf{font:700 13px var(--font-display);color:#0D1A2C;letter-spacing:-.01em}
+.logoitem img{height:26px;width:auto;max-width:110px;object-fit:contain;display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.08))}
+.logoitem .lf{font:600 12px var(--font-display);color:var(--ink-2);letter-spacing:-.01em}
 .logoprev{min-height:70px;background:#fff;border:1px solid var(--line);border-radius:12px;display:grid;place-items:center;padding:10px}
 .logoprev img{max-height:60px;max-width:100%}
 .rail .logobar{align-self:stretch;justify-content:center}
@@ -577,7 +579,7 @@ a.btn{text-decoration:none}
   .rc-addr{grid-template-columns:1fr}
   .logobar{padding:6px 10px}
 }
-@media (max-width:420px){ .logoitem img{height:24px} }
+@media (max-width:420px){ .logoitem img{height:20px} }
 @media (max-width:640px){ .prow{flex-wrap:wrap} .pr-main{flex:1 1 0} .pr-side{flex:1 1 100%;flex-direction:row;flex-wrap:wrap;justify-content:flex-start;padding-left:53px} .pr-side .chip{white-space:normal;text-align:left} }
 </style>
 
@@ -771,8 +773,8 @@ form[data-form="diaAdd"] select[name="t"]{min-width:130px}
 .edtable select[data-pl]{min-width:150px}
 
 /* logotipa */
-.logoitem img{height:32px;max-width:190px}
-.logobar{gap:12px}
+.logoitem img{height:24px;max-width:100px}
+.logobar{gap:10px}
 
 @media (max-width:760px){
   .rrow{grid-template-columns:30px 46px minmax(0,1fr) auto 16px;gap:8px;padding:8px 10px}
@@ -3005,7 +3007,7 @@ function uniqBy(arr, f){
 /* Vrstni redi obiska točk: do 4 točk vse permutacije, sicer najbližji sosed od začetne točke */
 function visitOrders(groups, from, leg){
   if (groups.length <= 1) return [groups];
-  if (groups.length <= 4){ const out = []; permute(groups, p => out.push(p)); return out; }
+  if (groups.length <= 5){ const out = []; permute(groups, p => out.push(p)); return out; }
   const left = groups.slice(), seq = []; let cur = from;
   while (left.length){ let bi = 0; left.forEach((g, i) => { if (cur && leg(cur, g.pt).min < leg(cur, left[bi].pt).min) bi = i; }); const g = left.splice(bi, 1)[0]; seq.push(g); cur = g.pt; }
   return [seq];
@@ -3124,9 +3126,9 @@ const EARLY_TOL = 60;   // do toliko minut pred preiskavo čakanje na cilju ni k
 const planProblem = p => p.unassigned.length > 0 || p.totals.late > 0;
 const planScore = p => p.unassigned.length * 1000 + p.totals.late * 50 + p.bends.length * 3 + p.totals.km * 0.05;
 /* Cilj optimizacije (manj je bolje): nerazporejeno ≫ zamude ≫ konflikti ≫ prilagoditve, nato nadure, čakanje, kilometri in čas voženj */
-const planObjective = p => p.unassigned.length * 1000 + p.totals.late * 300 + p.totals.lateMin * 1 + p.conflicts.filter(c => c.pen).length * 200 + p.bends.length * 3
-  + p.totals.overtime * 2 + p.totals.wait * 0.1 + p.totals.km * 0.15 + p.totals.min * 0.03 + p.totals.waste * 0.3 + p.totals.stretcherUse * 2 + (p.totals.early || 0) * (S.settings.earlyW ?? 0.08)
-  + (S.settings.balance ?? 1) * (p.totals.spread * (p.opts && p.opts.balanceBoost ? 0.6 : 0.4) + p.totals.maxBusy * (p.opts && p.opts.balanceBoost ? 0.08 : 0.05)) + p.totals.noBreak * 60 + p.totals.idleAway * 0.2 + p.totals.ult * 60;   // pravična obremenitev (močnejša), odmor, čakanje posadke izven postaje, izogib skrajnim prilagoditvam
+const planObjective = p => p.unassigned.length * 5000 + p.totals.late * 2000 + p.totals.lateMin * 5 + p.conflicts.filter(c => c.pen).length * 500 + p.bends.length * 3
+  + p.totals.overtime * 20 + p.totals.wait * 0.1 + p.totals.km * 0.15 + p.totals.min * 0.05 + p.totals.waste * 0.3 + p.totals.stretcherUse * 2 + (p.totals.early || 0) * (S.settings.earlyW ?? 0.08)
+  + (S.settings.balance ?? 1) * (p.totals.spread * (p.opts && p.opts.balanceBoost ? 1.5 : 0.85) + p.totals.maxBusy * (p.opts && p.opts.balanceBoost ? 0.3 : 0.15)) + p.totals.noBreak * 500 + p.totals.idleAway * 0.2 + p.totals.ult * 200;   // prioriteta: vsak prevoz razporejen, brez zamud, brez izgorelosti, enakomerna obremenitev
 /* Prevozi, ki so že v teku pri posadki: razpored jih ne prestavlja na drugo vozilo */
 const LIVE_LOCK = ['sprejeta', 'na_poti', 'na_kraju', 'v_vozilu', 'na_cilju'];
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -3151,10 +3153,15 @@ function baseVariants(date){
   v.push({ id:'polnjenje vrzeli', gaps:true });
   v.push({ id:'polnjenje vrzeli + sorodni cilji', gaps:true, cluster:true });
   v.push({ id:'polnjenje vrzeli + sorodni cilji + primerna vozila', gaps:true, cluster:true, fit:0.6 });
-  v.push({ id:'enakomerna obremenitev', gaps:true, cluster:true, fit:0.6, balanceBoost:true });
+  v.push({ id:'enakomerna obremenitev', gaps:true, cluster:true, fit:0.6, balanceBoost:true, order:'dur' });
   v.push({ id:'enakomerna obremenitev + dializa prva', gaps:true, cluster:true, fit:0.6, balanceBoost:true, order:'dur' });
-  for (let k = 1; k <= 6; k++) v.push({ id:'iskanje ' + k, gaps:true, cluster:true, fit:0.3, jit:40, seed:seedOf(date, k) });
-  for (let k = 7; k <= 9; k++) v.push({ id:'iskanje ' + k, jit:40, seed:seedOf(date, k) });
+  v.push({ id:'enakomerna obremenitev (močna)', gaps:true, cluster:true, fit:0.6, balanceBoost:true, strongBalance:true, order:'dur' });
+  v.push({ id:'enakomerna obremenitev (močna) + dializa prva', gaps:true, cluster:true, fit:0.6, balanceBoost:true, strongBalance:true, order:'dur' });
+  for (let k = 1; k <= 24; k++) v.push({ id:'iskanje ' + k, gaps:true, cluster:true, fit:0.3, jit:40, seed:seedOf(date, k) });
+  for (let k = 25; k <= 48; k++) v.push({ id:'iskanje ' + k, gaps:true, cluster:true, fit:0.35, jit:35, seed:seedOf(date, k), balanceBoost:true });
+  for (let k = 49; k <= 72; k++) v.push({ id:'iskanje ' + k, gaps:true, cluster:true, fit:0.25, jit:45, seed:seedOf(date, k) });
+  for (let k = 73; k <= 96; k++) v.push({ id:'iskanje ' + k, gaps:true, cluster:true, fit:0.4, jit:30, seed:seedOf(date, k), balanceBoost:true, strongBalance:true });
+  for (let k = 97; k <= 120; k++) v.push({ id:'iskanje ' + k, gaps:true, cluster:true, fit:0.3, jit:50, seed:seedOf(date, k), shuffle:true, crewShuffle:true, balanceBoost:true });
   /* Enake različice še z »oddaljenimi cilji«: ure preiskav v isti vožnji se smejo razlikovati do Nastavitve → windowFar (Ljubljana, Novo mesto). Izbira po cilju (km, čakanje pacientov na cilju). */
   if (+S.settings.windowFar > S.settings.window) v.slice(0, 9).forEach(o => v.push({ ...o, id:o.id + ' + skupne vožnje', far:true }));
   return v;
@@ -3179,7 +3186,8 @@ function bestPlan(date, level){
     const p = planLevel(date, level, opts); n++;
     if (!base) base = p;
     /* Trda pravila: razpored ni sprejet, če ima več nerazporejenih prevozov, ali več zamud, razen če zato razporedi več prevozov */
-    const ok = p === base || p.unassigned.length < base.unassigned.length || (p.unassigned.length === base.unassigned.length && p.totals.late <= base.totals.late);
+    const baseLateZero = base.totals.late === 0;
+    const ok = p === base || p.unassigned.length < base.unassigned.length || (p.unassigned.length === base.unassigned.length && !(baseLateZero && p.totals.late > 0) && p.totals.late <= base.totals.late);
     if (ok && (!best || planObjective(p) < planObjective(best) - 1e-9)) best = p;
     if (ok && opts.relay && p.totals.relay > 0 && (!bestRel || planObjective(p) < planObjective(bestRel) - 1e-9)) bestRel = p;
   }
@@ -3389,7 +3397,10 @@ function planLevel(date, level, opts = {}){
   const baseG = BASE_POINT_G();
 
   // 5) razdelitev vožnj med posadke
-  const queue = trips.slice().sort((a,b) => a.qk - b.qk);
+  let queue = trips.slice();
+  if (opts.shuffle) queue.sort(() => (rng ? rng() - 0.5 : Math.random() - 0.5));
+  else if (opts.reverseQ) queue.sort((a, b) => b.qk - a.qk);
+  else queue.sort((a, b) => a.qk - b.qk);
   const crewFor = pin => crews.filter(c => !pin || c.id === pin);
   /* Mesta v dnevu posadke, kamor se lahko vstavi vožnja. Osnovni razpored: samo na konec (kot prej). Napredni: tudi v vrzeli med vožnjami
      (npr. dializna posadka po koncu dializnih voženj, ali med prevozom tja in nazaj). */
@@ -3403,10 +3414,12 @@ function planLevel(date, level, opts = {}){
     return out;
   };
   const nnLimit = +S.settings.nnMaxKm || 0;
+  const longTripSet = longTripVehicles(date);   // vozila, ki so v zadnjih 7 dneh vozila dolge relacije (Ljubljana, Novo mesto ...)
   let guard = 0;
   while (queue.length && guard++ < 800){
     const t = queue.shift();
     let pool = crewFor(t.pin);
+    if (opts.crewShuffle && rng) pool = pool.slice().sort(() => rng() - 0.5);
     if (t.pin && !crews.some(c => c.id === t.pin)){
       pool = crews;
       const lockedN = t.rides.filter(r => r.locked).map(r => r.nr);
@@ -3418,7 +3431,7 @@ function planLevel(date, level, opts = {}){
     const farKm = nnLimit > 0 ? Math.max(0, ...t.ev.visit.map(p => leg(baseG, p).km), ...t.ev.order.map(r => leg(baseG, r.from).km)) : 0;
     let best = null, capOk = false, shiftBlocked = false, lezNoTeam = false, shiftNeed = null, shiftCrew = null;
     const waitTolT = t.kind === 'from' && t.rides.every(r => r.relayRet) ? (+S.settings.relayWait || 45) : cfgS.waitTol;   // po predaji pacient po pregledu počaka na drugo posadko dlje kot pri navadnem odvozu
-    const balW = (opts.balanceBoost ? 0.6 : 0.5) * (S.settings.balance ?? 1);                                          // pravična obremenitev: posadka z več dela dobi manj novih vožnj (močnejše)
+    const balW = (opts.balanceBoost ? 1.2 : 0.85) * (S.settings.balance ?? 1) * (opts.strongBalance ? 1.6 : 1);                                          // pravična obremenitev: posadka z več dela dobi manj novih vožnj (močnejše) - povečano
     /* ult = skrajna možnost, da noben prevoz ne ostane nerazporejen: nadure brez omejitve in pacient »utila« na sedežu; vedno izpisano kot prilagoditev */
     const tryCrews = (st, ult, list) => {
       for (const c of list){
@@ -3443,8 +3456,9 @@ function planLevel(date, level, opts = {}){
           }
           const idle = start - arrive;
           const endAbsApprox = endT + leg(t.last, baseG).min;
-          const burnoutPen = (!ult && c.end != null && endAbsApprox > c.end + (S.rules.overtimeMax || 0)) ? 300 : 0;   // izogib preobremenitvi posadke (nadure)
-          let cost = late * 20 + d.min + detour + idle * (t.kind === 'from' ? 0.3 : 0.05) + c.trips.length * 0.5 + (st ? 25 : 0) + balW * (c.load || 0) + (ult ? 60 : 0) + burnoutPen;
+          const burnoutPen = (!ult && c.end != null && endAbsApprox > c.end) ? (endAbsApprox > c.end + (S.rules.overtimeMax || 0) ? 600 : 240) : 0;   // izogib preobremenitvi posadke (nadure in približevanje koncu izmene) - povečano za manj izgorelosti
+          const longTripPen = (t.far && longTripSet.has(c.id) && !ult) ? 150 : 0;   // rotacija dolgih voženj: posadka, ki je v zadnjih 7 dneh vozila Ljubljano/Novo mesto, dobi krajše relacije
+          let cost = late * 20 + d.min + detour + idle * (t.kind === 'from' ? 0.3 : 0.05) + c.trips.length * 0.8 + (st ? 25 : 0) + balW * (c.load || 0) + (ult ? 60 : 0) + burnoutPen + longTripPen;
           if (c.vehicle.fn === 'dializa'){
             if (!opts.gaps) cost += isDia ? -15 : 45;   // osnovni razpored: dializno vozilo za druge prevoze samo po potrebi
             else if (isDia) cost -= 30;
@@ -3464,7 +3478,7 @@ function planLevel(date, level, opts = {}){
             cost += opts.fit * Math.max(0, cap.skupaj - n);
             if (hasLeze && !t.counts.leze && c.vehicle.leze > 0) cost += 8;
           }
-          if (!best || cost < best.cost) best = { c, d, arrive, start, late, cost, st, latest, sl, ult };
+          if (!best || cost < best.cost - 1e-9 || (Math.abs(cost - best.cost) < 1e-9 && c.busy < best.c.busy)) best = { c, d, arrive, start, late, cost, st, latest, sl, ult };
         }
       }
     };
@@ -3655,15 +3669,43 @@ function analyzeConflicts(plan, cfgS){
   far.forEach(({ p, d, nr }) => add('warn', 'cesta-daleč', `Prevoz ${nr}: točka »${p.label}« je ${(d / 1000).toFixed(1)} km od najbližje ceste. Preveri koordinate v Nastavitve → Naslovi.`, [nr]));
 }
 
+/* Posadke, ki so v zadnjih 7 dneh vozile dolge relacije (Ljubljana, Novo mesto, Celje, Maribor ... ≥ farMin km od postaje).
+   Uporablja se za rotacijo: posadka, ki je že vozila dolgo, naslednji dan dobi krajše relacije. */
+function longTripVehicles(date){
+  const out = new Set();
+  for (let k = 1; k <= 7; k++){
+    const d = addDays(date, -k);
+    const pub = S.published && S.published[d];
+    if (!pub || !pub.runs) continue;
+    for (const run of pub.runs){
+      // preveri, ali je ta vožnja vsebovala daljšo relacijo (≥ farMin)
+      const rides = (S.rides && S.rides[d]) || [];
+      const runRides = (run.rideIds || []).map(rid => rides.find(r => r.id === rid)).filter(Boolean);
+      const hasFar = runRides.some(r => {
+        const from = geo(r.from), to = geo(r.to);
+        const base = BASE_POINT_G();
+        const dFrom = from.kind !== 'prazno' ? leg(base, from).km : 0;
+        const dTo = to.kind !== 'prazno' ? leg(base, to).km : 0;
+        return Math.max(dFrom, dTo) >= (S.settings.farMin || 40);
+      });
+      if (hasFar && run.vehId) out.add(run.vehId);
+    }
+  }
+  return out;
+}
+
 /* Zaposleni, ki danes niso na delu, po vrsti: najprej tisti z najmanj dnevi dela v zadnjih 7 dneh (pravična obremenitev) */
 function staffCandidates(date){
   const on = new Set((S.duty[date] || []).map(d => norm(d.name))), out = [];
+  const hasDia = ensureDay(date).some(r => isFilled(r) && r.dia);
   for (const s of S.staff){
     if (!s || !s.name || on.has(norm(s.name))) continue;
     let days = 0; for (let k = 1; k <= 7; k++) if ((S.duty[addDays(date, -k)] || []).some(d => norm(d.name) === norm(s.name))) days++;
-    out.push({ id:s.id, name:s.name, team:s.team || 'redna', days });
+    // preference: dializna ekipa ima prednost, ko so dializni prevozi
+    const diaPref = hasDia && (s.team === 'dializa' || s.diaTeam) ? -1 : 0;
+    out.push({ id:s.id, name:s.name, team:s.team || 'redna', days, diaPref });
   }
-  return out.sort((a, b) => a.days - b.days || a.name.localeCompare(b.name, 'sl'));
+  return out.sort((a, b) => (a.days + a.diaPref) - (b.days + b.diaPref) || a.name.localeCompare(b.name, 'sl'));
 }
 /* ---------- Predlogi za učinkovitejši razpored ---------- */
 function suggestFixes(plan, date, mode){
@@ -7697,7 +7739,7 @@ function applyAllEvents(){
       if (last.note && r.statusNote !== last.note){ r.statusNote = last.note; changed = true; }
     }
   }
-  if (changed) save();
+  if (changed){ save(); PLAN_CACHE.clear(); }   // avto-osveževanje razporeda ob spremembi statusa posadke (sprejeta/na_poti ...)
   return changed;
 }
 SY.onRemote = () => { if (isStaffRole()) applyAllEvents(); scheduleRender(); };

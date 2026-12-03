@@ -114,7 +114,7 @@ function applyAllEvents(){
       if (last.note && r.statusNote !== last.note){ r.statusNote = last.note; changed = true; }
     }
   }
-  if (changed) save();
+  if (changed){ save(); PLAN_CACHE.clear(); }   // avto-osveževanje razporeda ob spremembi statusa posadke (sprejeta/na_poti ...)
   return changed;
 }
 SY.onRemote = () => { if (isStaffRole()) applyAllEvents(); scheduleRender(); };

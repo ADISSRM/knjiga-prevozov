@@ -141,7 +141,9 @@ textarea{resize:vertical;min-height:70px}
 .auth-art p{color:var(--rail-dim);max-width:44ch;margin:14px 0 0}
 .auth-art svg.route{position:absolute;right:clamp(16px,4vw,48px);top:clamp(110px,18vh,190px);width:min(520px,86%);opacity:.95;pointer-events:none}
 .auth-art .brand{padding:0}
-.auth-art .logobar{align-self:flex-start}
+.auth-art .logobar{align-self:flex-start;opacity:.95}
+.auth-art .logobar i{background:rgba(255,255,255,.25)}
+.auth-art .logoitem .lf{color:rgba(255,255,255,.85)}
 .auth-form{display:flex;align-items:center;justify-content:center;padding:28px;padding-right:max(28px,env(safe-area-inset-right,0px))}
 .auth-card{width:min(400px,100%);display:flex;flex-direction:column;gap:14px}
 .auth-card h2{font-size:26px;font-weight:800}
@@ -504,11 +506,11 @@ li.w-bend::marker{color:var(--accent)} li.w-bad::marker{color:var(--bad)}
 .dotbadge{position:absolute;top:5px;right:calc(50% - 16px);width:8px;height:8px;border-radius:50%;background:var(--accent)}
 
 /* ---------- V2: logotipi ---------- */
-.logobar{display:flex;align-items:center;gap:10px;background:#fff;border-radius:12px;padding:7px 12px;min-height:44px;align-self:flex-start;max-width:100%;flex-wrap:wrap}
-.logobar i{width:1px;align-self:stretch;background:#D6DCE7}
+.logobar{display:flex;align-items:center;gap:12px;background:transparent;border:0;border-radius:0;padding:0;min-height:auto;align-self:flex-start;max-width:100%;flex-wrap:wrap;opacity:.85}
+.logobar i{width:1px;align-self:stretch;background:var(--line-2);opacity:.6}
 .logoitem{display:inline-flex;align-items:center}
-.logoitem img{height:30px;width:auto;max-width:150px;object-fit:contain;display:block}
-.logoitem .lf{font:700 13px var(--font-display);color:#0D1A2C;letter-spacing:-.01em}
+.logoitem img{height:26px;width:auto;max-width:110px;object-fit:contain;display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.08))}
+.logoitem .lf{font:600 12px var(--font-display);color:var(--ink-2);letter-spacing:-.01em}
 .logoprev{min-height:70px;background:#fff;border:1px solid var(--line);border-radius:12px;display:grid;place-items:center;padding:10px}
 .logoprev img{max-height:60px;max-width:100%}
 .rail .logobar{align-self:stretch;justify-content:center}
@@ -563,7 +565,7 @@ a.btn{text-decoration:none}
   .rc-addr{grid-template-columns:1fr}
   .logobar{padding:6px 10px}
 }
-@media (max-width:420px){ .logoitem img{height:24px} }
+@media (max-width:420px){ .logoitem img{height:20px} }
 @media (max-width:640px){ .prow{flex-wrap:wrap} .pr-main{flex:1 1 0} .pr-side{flex:1 1 100%;flex-direction:row;flex-wrap:wrap;justify-content:flex-start;padding-left:53px} .pr-side .chip{white-space:normal;text-align:left} }
 
 
@@ -755,8 +757,8 @@ form[data-form="diaAdd"] select[name="t"]{min-width:130px}
 .edtable select[data-pl]{min-width:150px}
 
 /* logotipa */
-.logoitem img{height:32px;max-width:190px}
-.logobar{gap:12px}
+.logoitem img{height:24px;max-width:100px}
+.logobar{gap:10px}
 
 @media (max-width:760px){
   .rrow{grid-template-columns:30px 46px minmax(0,1fr) auto 16px;gap:8px;padding:8px 10px}
