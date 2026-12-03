@@ -44,7 +44,7 @@ const GEOC = (() => {
   const patientHit = k => { const ps = (typeof S !== 'undefined' && S && S.patients) || []; for (const p of ps) if (p.gc && p.gc.k === k && p.addr && key(p.addr) === k && isFinite(p.gc.lat) && isFinite(p.gc.lon)) return p.gc; return null; };
   function remember(k, res){
     mem.set(k, res);
-    if (res.src !== 'osm' && res.src !== 'addrova') return;
+    if (res.src !== 'osm' && res.src !== 'addrova' && res.src !== 'gurs') return;
     let any = false;
     for (const p of ((typeof S !== 'undefined' && S && S.patients) || [])) if (p.addr && key(p.addr) === k){ p.gc = { k, lat:+res.lat.toFixed(6), lon:+res.lon.toFixed(6), prec:res.prec, src:res.src, at:new Date().toISOString() }; any = true; }
     if (any && typeof save === 'function') save();
@@ -138,6 +138,22 @@ const GEOC = (() => {
   const placeQ = an => { const cen = an.cen; let q = an.t; const town = String((cen && cen.label) || '').split(' - ')[0]; if (cen && town && !norm(q).includes(norm(town))) q += ', ' + town; return q; };
   const isHr = an => HR_TOWN.test(an.t) || (an.g && an.g.kind === 'mesto' && HR_TOWN.test(an.g.label || ''));
   const nomUp = () => nomOn() && Date.now() >= coolUntil;
+  /* v2_14: register naslovov GURS prek spleta — za naslove, ki jih uvožena
+     datoteka ne vsebuje. Točna hišna številka, brez ključa; zadetek se shrani
+     za vedno (glej GURS.live). Nikoli ne ugiba: če hišne številke ni, vrne null
+     in nadaljuje po starem (Addrova, Nominatim, središče naselja z opozorilom). */
+  async function viaGurs(an){
+    if (typeof GURS === 'undefined' || typeof GURS.remote !== 'function') return null;
+    if (!an || an.mode !== 'search') return null;               // 'import', 'poi', 'settlement' ne potrebujejo poizvedbe
+    if (isHr(an)) return null;                                  // naslov zunaj Slovenije: brez poizvedbe (zahteva 7)
+    const cen = an.cen && isFinite(+an.cen.lat) && isFinite(+an.cen.lon) ? an.cen : null;
+    try {
+      const r = await GURS.remote(an.t, { naselje: (an.g && an.g.kind === 'naselje' ? an.g.label : '') });
+      if (!r || !isFinite(r.lat) || !isFinite(r.lon)) return null;
+      if (cen && dkm(r.lat, r.lon, cen.lat, cen.lon) > (cen.kind === 'mesto' ? 16 : 9)) return null;   // zadetek v drugem kraju: ne zaupaj
+      return { lat:r.lat, lon:r.lon, prec:'hisna', src:'gurs', disp:'GURS: ' + (r.label || '') };
+    } catch(e){ return null; }
+  }
   /* v2_13: Addrova (GURS) pred Nominatimom. Napaka Addrova ni usodna, če je na voljo drug vir. */
   async function viaAddrova(an){
     if (!addrovaUp() || isHr(an)) return null;
@@ -147,6 +163,8 @@ const GEOC = (() => {
   }
   const done = (k, res) => { R.lastOk = Date.now(); setStatus('ok'); remember(k, res); return res; };
   async function lookup(an, k){
+    const gh = await viaGurs(an);
+    if (gh && exactPrec(gh.prec)) return done(k, gh);
     const ah = await viaAddrova(an);
     if (ah && exactPrec(ah.prec)) return done(k, ah);
     if (!nomUp()){ if (ah) return done(k, ah); throw Object.assign(new Error('Iskanje naslovov počiva (omejitev strežnika).'), { code:'limit' }); }
