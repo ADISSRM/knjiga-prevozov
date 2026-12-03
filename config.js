@@ -30,16 +30,6 @@ window.KP_CONFIG = {
     url: 'https://nominatim.openstreetmap.org',
     email: ''
   },
-  // REGISTER NASLOVOV GURS PREK ADDROVA (neobvezno, privzeto izklopljeno): točka hišnega naslova iz uradnega registra (GURS, CC BY 4.0).
-  // Addrova dobi SAMO besedilo naslova (brez imena, telefona, naloga), samo ko aplikacija računa točko, ne med tipkanjem.
-  // Brez ključa se Addrova nikoli ne pokliče. Vrstni red virov: ročna točka, naslovi.json, lokalni register GURS, Addrova, OpenStreetMap.
-  // Ključ vpiši tukaj (velja za vse naprave) ali v aplikaciji: Nastavitve → Izračun (samo ta naprava). Ključ v konzoli Addrova OBVEZNO omeji
-  // na izvor te strani (»allowed origins«, npr. https://UPORABNIK.github.io). Naslovi pacientov so osebni podatki: pred uporabo preveri s pooblaščencem.
-  //   url: ''  → Addrova izklopljen
-  addrova: {
-    url: 'https://api.addrova.com',
-    key: 'adr_live_oQHM90us00ijtDLTzTEHTYJiPgGIWn3XbUCDu22u2zs'
-  },
   // SKENIRANJE NALOGA (razpoznava besedila s fotografije ali PDF-skena). Poteka v tej napravi, v izoliranem okvirju (ocr/ocr.html); slika se nikamor ne pošlje in se ne shrani.
   // Program Tesseract.js (odprtokoden) in slovenski jezikovni model se ob prvi uporabi naložita s spodnjih naslovov (jsDelivr, projectnaptha) in ostaneta v predpomnilniku brskalnika.
   // Prilepljeno besedilo (iPhone: Kamera → Skeniraj besedilo) deluje tudi brez tega. Lastna kopija: datoteke položi v ocr/vendor/ in kazalce spremeni (glej NAVODILA.md 11.10).

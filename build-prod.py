@@ -27,8 +27,8 @@ csp = "; ".join([
     # podlaga zemljevida: ploščice OpenStreetMap. Če v config.js zamenjaš tiles.url, dodaj njegov izvor sem.
     "img-src 'self' data: blob: https://tile.openstreetmap.org",
     "font-src 'self'",
-    # povezave: Firebase + strežnik za cestno usmerjanje (OSRM; samo koordinate) + iskanje naslovov (Nominatim; samo besedilo naslova) + Addrova (GURS; samo besedilo naslova, samo s ključem). Če jih zamenjaš (config.js → routing / geocode / addrova), dodaj izvor sem.
-    "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://router.project-osrm.org https://routing.openstreetmap.de https://nominatim.openstreetmap.org https://api.addrova.com https://ipi.eprostor.gov.si",
+    # povezave: Firebase + strežnik za cestno usmerjanje (OSRM; samo koordinate) + iskanje naslovov (Nominatim; samo besedilo naslova) + GURS (ipi.eprostor.gov.si). Če jih zamenjaš (config.js → routing / geocode), dodaj izvor sem.
+    "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://router.project-osrm.org https://routing.openstreetmap.de https://nominatim.openstreetmap.org https://ipi.eprostor.gov.si",
     "manifest-src 'self'", "worker-src 'self'", "frame-src 'self'",   # izoliran okvir za OCR (ocr/ocr.html) ima svoj, ločen CSP
    
     "base-uri 'none'", "form-action 'self'", "object-src 'none'"])

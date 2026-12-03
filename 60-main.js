@@ -206,9 +206,6 @@ document.addEventListener('click', async e => {
     case 'addPlace': { const clinic = el.dataset.k === 'clinic'; S.places.push({ id:uid(), parent:clinic ? 'UKC Ljubljana' : '', n:'', al:[], addr:'', lat:null, lon:null, stay:clinic ? 45 : null, extra:null }); save(); rerender(); const ins = $$('[data-pl$="|n"]'); const last = ins.find(i => i.dataset.pl.startsWith((S.places.length - 1) + '|')); if (last){ last.scrollIntoView({ block:'center' }); last.focus(); } break; }
     case 'delPlace': { const pl = S.places[+el.dataset.i]; if (!pl) break; if (el.dataset.arm){ S.places.splice(+el.dataset.i, 1); save(); rerender(); } else armBtn(el, 'Potrdi'); break; }
     case 'gkeySave': { const v = ($('#gkey').value || '').trim(); if (!/^[A-Za-z0-9_\-]{20,}$/.test(v)){ toast('Ključ ni videti veljaven (vsaj 20 znakov: črke, številke, - in _)'); break; } store.set('kp.gkey', v); GOOGLE.clear(); UI.gTest = null; audit('google.kljuc.shranjen', {}); toast('Ključ shranjen na tej napravi'); rerender(); break; }
-    case 'akeySave': { const v = ($('#akey').value || '').trim(); if (!/^[A-Za-z0-9_\-.~]{12,160}$/.test(v)){ toast('Ključ ni videti veljaven (črke, številke, - _ . ~)'); break; } store.set('kp.akey', v); ADDROVA.clear(); UI.addrovaTest = null; audit('addrova.kljuc.shranjen', {}); toast('Ključ shranjen na tej napravi'); rerender(); break; }
-    case 'akeyClear': store.del('kp.akey'); ADDROVA.forget(); UI.addrovaTest = null; audit('addrova.kljuc.odstranjen', {}); toast('Ključ odstranjen s te naprave'); rerender(); break;
-    case 'addrovaTest': { UI.addrovaTest = { running:true }; rerender(); UI.addrovaTest = await ADDROVA.test(); audit('addrova.preizkus', { uspeh:!!UI.addrovaTest.ok }); rerender(); break; }
     case 'gursExport': {
       if (!GURS.count()){ toast('Register naslovov ni uvožen'); break; }
       const u = URL.createObjectURL(new Blob([JSON.stringify(GURS.exportJson())], { type:'application/json' })); const l = document.createElement('a'); l.href = u; l.download = 'gurs.json'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); break;
@@ -692,7 +689,7 @@ async function logout(msg = ''){
   const wasFb = BACKEND === 'firebase';
   stopSync(); stopCrew(); ME = null; sess.del('kp.sess');
   $('#app').hidden = true; $('#auth').hidden = false; sgClose(); UI.modal = null; renderModal();
-  try { ROUTE.forget(); GEOC.forget(); ADDROVA.forget(); GURS.forgetMemo(); } catch(e){} UI.maps = {}; UI.routeTest = null; UI.routeWarm = null;
+  try { ROUTE.forget(); GEOC.forget(); GURS.forgetMemo(); } catch(e){} UI.maps = {}; UI.routeTest = null; UI.routeWarm = null;
   S = defaultState(); normalizeState(); USERS_REMOTE = []; AUDIT.length = 0; Object.keys(EVENTS).forEach(k => delete EVENTS[k]); Object.keys(RUNS).forEach(k => delete RUNS[k]);
   if (wasFb){ try { await DB.shutdown(); } catch(e){} try { sessionStorage.setItem('kp.msg', msg); } catch(e){} location.reload(); return; }
   renderAuth('login', msg);

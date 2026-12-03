@@ -162,7 +162,7 @@ window.KP_CONFIG = {
 
 > **`routing`**: strežnik za cestno usmerjanje. Pusti kot je, ali zamenjaj z lastnim (11.6). `url: ''` cestno usmerjanje izklopi (ocena po zračni razdalji). Če uporabljaš drug strežnik, ga je treba dovoliti tudi v Content-Security-Policy (`connect-src` v `build-prod.py`, nato ponovna gradnja); javna strežnika sta že dovoljena.
 
-> **`addrova`** (v2_13): neobvezno; `key` prazen = Addrova izklopljena (11.12). Ključ omeji na izvor svoje strani v konzoli Addrova. **Pri posodobitvi paketa ne prepiši svojega `config.js`**: vanj prepiši samo blok `addrova` iz novega `web/config.js`.
+
 
 > **`google.key`**: neobvezen ključ za natančno kilometrino. Pusti prazno, dokler ne opraviš 11.7 in dobiš odobritve DPO (0.2, točka 5). Ključ v `config.js` je viden vsakomur, ki odpre stran, zato ga **obvezno omeji na naslov te strani (HTTP referrer) in samo na Routes API** (11.7).
 
@@ -586,7 +586,7 @@ Neobvezno; **brez njega kilometrina deluje brezplačno (10.3, 11.9)**. Najprej 0
 
 **Popravki točk (`geoFix`)** so del skupnih nastavitev (`cfg/main`); pravila baze (`firestore.rules`) dovolijo zapis tudi dispečerju. **Po posodobitvi pravil v Firebase konzoli** (korak 3) jih vnovič prilepi, sicer dispečer popravka ne more shraniti.
 
-**Podatki:** © prispevajoči OpenStreetMap (ODbL); pripis je viden ob zemljevidu. Uradne hišne številke GURS uvoziš po razdelku 11.12 (lokalni register) ali jih išče Addrova; uvožen naslov ima prednost in ne zahteva iskanja po omrežju.
+**Podatki:** © prispevajoči OpenStreetMap (ODbL); pripis je viden ob zemljevidu. Uradne hišne številke GURS uvoziš po razdelku 11.12 (lokalni register); uvožen naslov ima prednost in ne zahteva iskanja po omrežju.
 
 ### 10.14 Uvoz zaposlenih (seznam imen)
 **Nastavitve → Zaposleni → »Uvozi seznam zaposlenih«.** Prilepi imena (**eno na vrstico**, ločila `, ;` in tabulator tudi delujejo) ali izberi besedilno datoteko (`.txt`, `.csv`). Sprejme **»Ime I.«**, **»Ime I«** in **zlepljeno »ImeI«** (kot je napisano na papirnem seznamu: »AnaK« → »Ana K.«); začetnica priimka dobi piko, VELIKE in male črke se popravijo, številčenje na začetku vrstice (»3. «) se odstrani. **Dvojniki** (z že vpisanimi in znotraj seznama) se preskočijo, vrstice, ki niso videti kot ime, so izpisane in preskočene. Sprotni predogled pove, **koliko imen bo dodanih**; izbereš ekipo (redna / NN) za vse uvožene in pritisneš **»Dodaj N«**. Uvoženi so potem v **Dispečerju** (izbira z enim dotikom), v **Razporedu** in jih lahko povežeš z računi (7.2).
@@ -667,10 +667,10 @@ Kartica **»Obvestilo pacientom«** na Dispečerju (zložena; odpre se sama, če
 **Odpravljanje težav:** **403** = Cloud Vision API ni vklopljen, projekt nima obračunskega računa ali ključ ni omejen na naslov te strani; **400** = napačen ključ; **429** = presežena kvota; »Povezava ni uspela« = ni interneta ali naprava/vsebinski blokator blokira `*.googleapis.com`. Ob napaki fotografija ostane in ponujen je ročni vnos ob izrezih.
 **Odkrito o stanju:** vmesnik je preizkušen samo proti **posnetku strežnika** (oblika zahtevka, ključ, Referer, napake, preslikava besed v polja z izmišljenimi podatki); **s pravim Googlom ga v svojem okolju nisem mogel preizkusiti** in **ne poznam točnosti na tvoji pisavi**. Zato prvi korak 6 in 7. Če rokopis ne bo bral dovolj dobro, ostane ročni vnos ob izrezih.
 
-### 11.12 Točni naslovi: register GURS lokalno, Addrova in zanesljivejše ceste (v2_13)
+### 11.12 Točni naslovi: register GURS lokalno in zanesljivejše ceste (v2_13)
 **Kaj se je spremenilo in kaj ne.** Spremenjeno je samo iskanje točk naslovov. **Nespremenjeni** so: zemljevid (ploščice OpenStreetMap), »Zemljevid dneva«, oznake, poti, plasti in upravljanje zemljevida, videz, zapisi prevozov in Firebase. Zemljevid je lasten modul (`src/56-map.js`, brez zunanjih knjižnic zaradi strogega CSP); **ni knjižnica Leaflet** in je v v2_13 nisem dodal. Točke iz GURS se na zemljevidu prikažejo same, ker zemljevid že prej riše točke planerja.
 
-**Vrstni red virov (od najbolj do najmanj zaupanja):** 1. ročno izbrana točka (»Točka na zemljevidu«, popravek naslova) → 2. `naslovi.json` (tvoj ročno preverjen seznam, 11.3) → 3. lokalni register GURS → 4. Addrova (če je ključ) → 5. OpenStreetMap/Nominatim → 6. središče naselja (z oznako ~). Višji vir se nikoli ne prepiše z nižjim, tudi ne pri »Poišči vse znova« ali ponovnem uvozu.
+**Vrstni red virov (od najbolj do najmanj zaupanja):** 1. ročno izbrana točka (»Točka na zemljevidu«, popravek naslova) → 2. `naslovi.json` (tvoj ročno preverjen seznam, 11.3) → 3. lokalni register GURS → 4. OpenStreetMap/Nominatim → 5. središče naselja (z oznako ~). Višji vir se nikoli ne prepiše z nižjim, tudi ne pri »Poišči vse znova« ali ponovnem uvozu.
 
 **1. Lokalni register GURS (priporočeno, brezplačno, brez omrežja)**
 1. Pridobi datoteko **Registra naslovov** (GURS, odprti podatek, CC BY 4.0) za občine, ki jih potrebuješ: podatki.gov.si (iskanje »Register naslovov«) ali prenos prek e-Prostor/JGP. **Povezav in natančne oblike datoteke iz svojega okolja nisem mogel preveriti** (spletne strani GURS mi niso bile dosegljive): aplikacija zato sprejme več oblik. **CSV** (ločilo `;`, `,` ali tabulator; decimalna vejica je v redu) ali **GeoJSON** (tudi iz WFS/OGC API) s stolpci/lastnostmi `OBCINA_NAZIV`, `NASELJE_NAZIV`, `ULICA_NAZIV`, `HS_STEVILKA`, `HS_DODATEK`, `E`, `N` (D96/TM); sprejme tudi njihove pogoste druge zapise (npr. `obcina`, `naselje`, `ulica`, `hisna_stevilka`, `dodatek`, `lat`/`lon`) in točko v geometriji (D96 ali WGS84 se prepozna sam). Če stolpcev ne prepozna, napiše, kateri manjkajo.
@@ -680,23 +680,12 @@ Kartica **»Obvestilo pacientom«** na Dispečerju (zložena; odpre se sama, če
 5. **Za vse naprave:** klikni **Prenesi gurs.json** in datoteko naloži na GitHub poleg `index.html` (Add file → Upload files), podobno kot `naslovi.json`. Aplikacija jo ob zagonu sama naloži; lokalni uvoz na napravi ima prednost pri istem naslovu. Register naslovov so javni podatki (ne vsebuje oseb), zato smejo biti na javnem GitHub Pages; velikost je odvisna od števila občin (nekaj MB za Posavje; **ocena, ne izmerjeno**).
 
 **Kako iskanje deluje:** zapis »ulica ali naselje + hišna številka (+ dodatek)« se primerja z registrom. **Točno ujemanje hišne številke je prvo** v predlogih (»Černelčeva cesta 15« pred 15a in 17). Kjer bi se ujemalo več naselij ali občin (isto ime ulice), aplikacija **ne ugiba**: brez kraja velja domača občina (Brežice), če je še vedno dvoumno, ne vrne ničesar (nato iskanje po naslednjem viru); ime kraja (»Šolska ulica 3, Dobova«) razreši dvom. Številke, ki je v registru ni, ne nadomesti s sosednjo.
-
-**2. Addrova (neobvezno; tvoj ključ)**
-1. Ključ vpiši na enega od dveh načinov: **(a)** `web/config.js` → `addrova: { url: 'https://api.addrova.com', key: 'TVOJ-KLJUČ' }` (velja za vse naprave; **ključ v `config.js` vidi vsakdo, ki odpre javno stran**), ali **(b)** v aplikaciji Nastavitve → Izračun → kartica »Addrova« → polje »Ključ API« → Shrani (velja samo za to napravo, shrani se samo tam, ne v bazo). **Ključa ne pošiljaj po klepetu ali e-pošti.**
-2. V konzoli Addrova ključ **omeji na izvor svoje strani** (»allowed origins«, npr. `https://TVOJ-UPORABNIK.github.io`), da ga drug ne more uporabiti z druge strani.
-3. **Preveri Addrova** (ista kartica): en zahtevek (Černelčeva cesta 8, Brežice); pričakovano »Addrova deluje … m od znane točke«. »Ključ zavrnjen« = napačen ključ ali izvor strani ni dovoljen v konzoli Addrova; »Brez povezave« = omrežje ali izvor strani ni dovoljen (preveri CORS/»allowed origins«).
-4. **Kdaj se pokliče:** samo ko aplikacija računa točko za naslov, ki ga **ni** ne med ročnimi popravki, ne v `naslovi.json`, ne v lokalnem registru GURS; **nikoli med tipkanjem**, en naslov enkrat na sejo (rezultat se shrani pri pacientu/prevozu). Poleg tega pri iskanju točk ustanov in klinik (Nastavitve → Klinike; samodejno ali z gumbom, ena poizvedba na ustanovo). Brez ključa ali s kljukico izklopljeno (»Uporabi Addrova za točke naslovov«) se ne pokliče nikoli.
-5. **Natančnost:** Addrova vrne `rooftop` (hišna številka) / `street` (samo ulica) / `centroid`. Aplikacija: `rooftop` = hišna številka, **le če se vrnjena hišna številka ujema z vpisano**; `street` = točka na ulici (rumena oznaka »ulica«); `centroid` (središče kraja) ni točka naslova in se zavrže; naslov brez kraja ali z nizko zanesljivostjo je označen »nejasno«; zadetek v tujini ali v drugem kraju se zavrže. Pripis vira (Register naslovov, GURS, CC BY 4.0, prek Addrova) je viden na kartici.
-6. **Napake in omejitve:** 401/403 = ključ je zavrnjen (app neha klicati do spremembe ključa); 429 »kvota« = 1 ura počitka, 429 »omejitev hitrosti« = čakanje po glavi Retry-After (najmanj 5 s); izpad omrežja ali 5xx dvakrat zapored = 60 s počitka. V vseh primerih aplikacija **nadaljuje z naslednjim virom** (OpenStreetMap), razpored in kilometrina se ne ustavita. Brezplačna kvota Addrova je bila ob pregledu dokumentacije 30.000 zahtevkov na mesec (**preveri na addrova.com**, cene in omejitve se lahko spremenijo).
-7. **Zasebnost (za DPO, 0.2):** Addrova dobi **samo besedilo naslova** (brez imena, telefona, naloga, ure), brez piškotkov (`credentials: omit`) in brez `Referer` (`no-referrer`); vidi pa IP naslov naprave in izvor strani. Naslov bivališča pacienta je **osebni podatek**: uporaba Addrova s pravimi pacienti je ločena odločitev pooblaščenca (kot Nominatim 11.9 in Google 11.7). Lokalni register GURS (točka 1) **ne pošilja ničesar**. Brez ključa je Addrova izklopljena.
-8. CSP v `index.html` dovoli povezavo samo na `https://api.addrova.com`. Če Addrova uporabljaš prek drugega naslova, ga dodaj v `build-prod.py` (`connect-src`) in ponovno zgradi.
-
-**Google in kilometrina:** če je vnesen ključ Google (11.7), kilometrino in točki OD/DO prevoza določi Google kot doslej; register GURS in Addrova delujeta v brezplačnem načinu (OSM) ter za točke ustanov in klinik (Nastavitve → Klinike).
+**Google in kilometrina:** če je vnesen ključ Google (11.7), kilometrino in točki OD/DO prevoza določi Google kot doslej; register GURS deluje v brezplačnem načinu (OSM) ter za točke ustanov in klinik (Nastavitve → Klinike).
 
 **3. Cestni strežnik (OSRM): zanesljivost brez spremembe vmesnika**
 Javni strežnik, ki je pravkar odpovedal (izpad, 5xx, neveljaven odgovor, časovna omejitev), gre za 45 s na konec vrste in prvi pride na vrsto drug; če je nastavljen samo en strežnik, se ob prehodni napaki poskusi še enkrat; enaka pot, ki se že prenaša, se ne zahteva dvakrat; »NoSegment« (točka predaleč od ceste) izpiše razumljivo sporočilo. Kot prej: koordinate brez imen, brez piškotkov, ob izpadu ocena po zračni razdalji. **Lasten (samostojno gostovan) strežnik OSRM je možnost za kasneje**: `config.js` → `routing.url` (11.6, točka 3); nič v aplikaciji se ne spremeni.
 
-**Preklic in vrnitev:** »Izbriši iz te naprave« odstrani lokalni register; ključ Addrova odstraniš z gumbom »Odstrani«; brez obojega aplikacija deluje kot v v2_12_3 (naslovi.json, nato OpenStreetMap).
+**Preklic in vrnitev:** »Izbriši iz te naprave« odstrani lokalni register; brez njega aplikacija deluje kot v v2_12_3 (naslovi.json, nato OpenStreetMap).
 
 ## 12. Lokalni (demo) način – brez oblaka
 

@@ -1,5 +1,5 @@
 /* =====================================================================
-   v2_13: UKAZ ZA NASLOVE = GURS REGISTER NASLOVOV (lokalni indeks) + ADDROVA (spletno iskanje, isti vir)
+   v2_13: UKAZ ZA NASLOVE = GURS REGISTER NASLOVOV (lokalni indeks)
    Zakaj: točka hišnega naslova iz uradnega registra (GURS, Register naslovov, CC BY 4.0) je natančnejša od središča naselja ali
    zadetka v OpenStreetMap, ki pogosto nima hišne številke. Zemljevid (OpenStreetMap/Leaflet-slog v 56-map.js), »Zemljevid dneva«, kilometrina
    in razpored se NE spreminjajo: samo dobijo boljše koordinate prek obstoječih poti (geo() v 30-core.js, GEOC.resolve v 37-geocode.js).
@@ -8,8 +8,7 @@
      1. ročni popravek točke naslova (S.geoFix), ročno izbrana točka ustanove/klinike (S.placeGeo »rocno«, vpisana lat/lon)
      2. naslovi.json in uvoženi CSV (ADDR): ročno preverjeni naslovi
      3. GURS Register naslovov, lokalno (ta datoteka): brez omrežja, brez diakritik, točno ujemanje hišne številke
-     4. Addrova (GURS prek spletnega API-ja, samo če je vnesen ključ): besedilo naslova, brez imena pacienta
-     5. Nominatim (OpenStreetMap), kot doslej
+     4. Nominatim (OpenStreetMap), kot doslej
    Podatki GURS niso osebni podatki. Shranjeni so v IndexedDB te naprave (ne v localStorage, ne v bazi pacientov); za vse naprave jih lahko
    prenesete kot gurs.json in položite poleg index.html (enako kot naslovi.json).
    Koordinate GURS so v D96/TM (EPSG:3794); pretvorba v WGS84 (EPSG:4326): d96ToWgs84() spodaj (obratna projekcija GRS80, preizkušena).
@@ -581,135 +580,3 @@ async function importGursFile(f){
   UI.gursMsg = { t:m, warn:!r.kept }; toast('Register naslovov uvožen'); rerender();
 }
 const looksGurs = head => /HS_STEVILKA|NASELJE_NAZIV|OBCINA_NAZIV|ULICA_NAZIV|GURS Register naslovov/i.test(String(head || ''));
-
-/* =====================================================================
-   ADDROVA (neobvezno): spletni iskalnik naslovov nad registrom GURS (api.addrova.com, EU)
-   POST /v1/geocode { q, country:'SI', limit }, glava X-API-Key. Odgovor: results[] { label, components, location{lat,lon}, precision
-   (rooftop | street | centroid), confidence, confidence_level }. Pošlje se SAMO besedilo naslova (brez imena, telefona, naloga, ure).
-   Ključ: config.js → addrova.key (velja za vse naprave) ali Nastavitve → Izračun (samo ta naprava). Ključ OBVEZNO omeji na izvor te strani
-   (»allowed origins« v konzoli Addrova). Naslovi pacientov so osebni podatki: pred uporabo preveri s pooblaščencem (NAVODILA.md).
-   Brez ključa ali izklopljeno: Addrova se nikoli ne pokliče. Pri napaki, kvoti ali izpadu aplikacija nadaljuje z naslednjim virom.
-   ===================================================================== */
-const ADDROVA = (() => {
-  const AC = (window.KP_CONFIG && window.KP_CONFIG.addrova) || {};
-  const DEF_URL = 'https://api.addrova.com';
-  const base = () => { const u = String(AC.url === undefined ? DEF_URL : AC.url || ''); return /^https:\/\//.test(u) ? u.replace(/\/+$/, '') : ''; };
-  const keyVal = () => { let k = ''; try { k = store.get('kp.akey') || ''; } catch(e){} return String(k || AC.key || '').trim(); };
-  const configured = () => !!base() && /^[A-Za-z0-9_\-.~]{12,160}$/.test(keyVal());
-  const gs = () => (typeof S !== 'undefined' && S && S.settings && S.settings.geocode) || {};
-  const enabled = () => configured() && gs().addrova !== false;
-  const usable = () => enabled() && Date.now() >= R.coolUntil && !R.dead;
-  const mem = new Map();
-  const R = { status:'idle', err:'', calls:0, errors:0, hits:0, lastOk:0, coolUntil:0, dead:'', fails:0, timeoutMs:10000, attr:'', onUpdate:null, fetch:(u, o) => fetch(u, o) };
-  const dkm = (a, b, c, d) => { const r = x => x * Math.PI / 180, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
-  function setStatus(st, err){ R.status = st; R.err = err || ''; if (R.onUpdate){ try { R.onUpdate(); } catch(e){} } }
-  const err = (m, code) => Object.assign(new Error(m), { code });
-
-  async function post(path, body){
-    const b = base(); if (!b) throw err('Addrova ni nastavljen (config.js → addrova.url).', 'off');
-    if (body && typeof body.q === 'string') body.q = body.q.slice(0, 300);
-    if (!configured()) throw err('Ključ Addrova ni vnesen.', 'off');
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) throw err('Ni povezave z internetom.', 'net');
-    R.calls++;
-    const ac = typeof AbortController !== 'undefined' ? new AbortController() : null, to = setTimeout(() => { if (ac) ac.abort(); }, R.timeoutMs);
-    let res;
-    try { res = await R.fetch(b + path, { method:'POST', mode:'cors', credentials:'omit', cache:'no-store', referrerPolicy:'no-referrer', headers:{ 'Content-Type':'application/json', 'Accept':'application/json', 'X-API-Key':keyVal() }, body:JSON.stringify(body), signal:ac ? ac.signal : undefined }); }
-    catch(e){
-      clearTimeout(to); R.errors++; if (++R.fails >= 2) R.coolUntil = Date.now() + 60000;
-      const m = e && e.name === 'AbortError' ? 'Addrova ne odgovarja (časovna omejitev).' : 'Brez povezave z Addrova (ali brskalnik zavrača zahtevek: v konzoli Addrova preveri dovoljene izvore ključa).';
-      setStatus('error', m); throw err(m, 'net');
-    }
-    clearTimeout(to);
-    let j = null; try { j = await res.json(); } catch(e){ j = null; }
-    if (res.status === 401 || res.status === 403){ R.dead = 'Addrova je zavrnil ključ (' + res.status + '): preveri ključ in dovoljene izvore.'; R.errors++; setStatus('error', R.dead); throw err(R.dead, 'auth'); }
-    if (res.status === 429){
-      const quota = j && j.code === 'quota_exceeded', ra = +(res.headers && res.headers.get && res.headers.get('Retry-After')) || 0;
-      R.coolUntil = Date.now() + (quota ? 3600000 : Math.max(5000, ra * 1000)); R.errors++;
-      const m = quota ? 'Mesečna kvota Addrova je porabljena: iskanje naslovov počiva, uporablja se naslednji vir.' : 'Addrova omejuje število zahtev: počakam trenutek.';
-      setStatus('error', m); throw err(m, 'limit');
-    }
-    if (res.status === 400) return { results:[], bad:true };
-    if (res.status >= 500){ R.errors++; if (++R.fails >= 2) R.coolUntil = Date.now() + 60000; setStatus('error', 'Addrova ima težavo (' + res.status + ').'); throw err('Addrova ima težavo (' + res.status + ').', 'net'); }
-    if (!j || !Array.isArray(j.results)){ R.errors++; setStatus('error', 'Neveljaven odgovor Addrova.'); throw err('Neveljaven odgovor Addrova.', 'net'); }
-    R.fails = 0; R.lastOk = Date.now(); setStatus('ok');
-    try { const at = (Array.isArray(j.attribution) ? j.attribution : []).map(a => a && a.text).filter(Boolean).slice(0, 3).join(' · '); if (at) R.attr = at.slice(0, 300); } catch(e){}   // Addrova zahteva prikaz pripisa ob rezultatu
-    return j;
-  }
-  /* Natančnost iz odgovora: rooftop → hisna (če se hišna številka ujema), street → ulica, centroid → naselje. */
-  function precOf(x, q){
-    const p = String(x.precision || '');
-    const hsq = ((/(?:^|[\s,])(\d{1,4})\s?([A-Za-z])?(?![A-Za-z0-9])/.exec(String(q || '').replace(/(\d)\./g, '$1 ')) || [])[1]) || '';
-    if (p === 'rooftop'){
-      const hs = String((x.components && x.components.housenumber) || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (hsq && hs){ const qq = norm(q).replace(/[^a-z0-9]/g, ''); if (!qq.includes(hs.replace(/^0+/, ''))) return { prec:'ulica', warn:'Addrova: hišna številka se ne ujema (točka je na ulici)' }; }
-      if (String(x.confidence_level || '') === 'low') return { prec:'nejasno', warn:'Addrova: nizka zanesljivost ujemanja, preveri točko' };
-      return { prec:'hisna' };
-    }
-    if (p === 'street') return { prec:'ulica', warn:'Addrova nima te hišne številke (točka je na ulici)' };
-    return { prec:'naselje', warn:'Addrova: samo središče kraja' };
-  }
-  /* Najde točko naslova. o: { cen, maxOff } (središče naselja, ki ga je app prepoznala: zadetek dlje je napačen kraj), { near, maxKm } (ustanova), allowCentroid.
-     Vrne { lat, lon, prec, label, warn?, src:'addrova' } ali null. Zavrne z napako (code: off | net | limit | auth). */
-  async function find(q, o = {}){
-    q = String(q || '').replace(/\s+/g, ' ').trim(); if (!q) return null;
-    if (!usable()) throw err(R.dead || 'Addrova trenutno ni na voljo.', R.dead ? 'auth' : 'limit');
-    const k = q.toLowerCase();
-    let j = mem.get(k);
-    if (!j){ j = await post('/v1/geocode', { q, country:'SI', limit:3 }); mem.set(k, j); if (mem.size > 500) mem.delete(mem.keys().next().value); }
-    for (const x of j.results){
-      const loc = x && x.location, lat = loc ? +loc.lat : NaN, lon = loc ? +loc.lon : NaN;
-      if (!isFinite(lat) || !isFinite(lon) || !GURS.okPt(lat, lon)) continue;
-      if (o.cen && dkm(lat, lon, o.cen.lat, o.cen.lon) > (o.maxOff || 30)) continue;
-      if (o.near && dkm(lat, lon, o.near.lat, o.near.lon) > (o.maxKm || 12)) continue;
-      let pr = precOf(x, q); if (pr.prec === 'naselje' && !o.allowCentroid) continue;
-      if (o.noPlace && pr.prec === 'hisna' && String(x.confidence_level || '') !== 'high') pr = { prec:'nejasno', warn:'kraj ni naveden ali prepoznan: preveri točko na zemljevidu' };   // enako pravilo kot za OSM
-      R.hits++;
-      return { lat:+lat.toFixed(6), lon:+lon.toFixed(6), prec:pr.prec, warn:pr.warn || '', label:String(x.label || '').slice(0, 160), src:'addrova' };
-    }
-    return null;
-  }
-  async function findAll(q, o = {}){
-    q = String(q || '').replace(/\s+/g, ' ').trim(); if (!q || !usable()) return [];
-    const j = await post('/v1/geocode', { q, country:'SI', limit:5 }), out = [];
-    for (const x of j.results){
-      const loc = x && x.location, lat = loc ? +loc.lat : NaN, lon = loc ? +loc.lon : NaN;
-      if (!isFinite(lat) || !isFinite(lon) || !GURS.okPt(lat, lon)) continue;
-      out.push({ lat:+lat.toFixed(6), lon:+lon.toFixed(6), prec:precOf(x, q).prec, disp:'Addrova (GURS): ' + String(x.label || '').slice(0, 140) });
-    }
-    return out;
-  }
-  /* Preizkus: Černelčeva cesta 8, Brežice (naslov ZD Brežice po poslovnem registru) mora biti blizu znane točke postaje. */
-  async function test(){
-    const t0 = Date.now();
-    if (!base()) return { ok:false, msg:'Addrova ni nastavljen (config.js → addrova.url).' };
-    if (!configured()) return { ok:false, msg:'Ključ Addrova ni vnesen.' };
-    try {
-      R.dead = ''; R.coolUntil = 0; R.fails = 0;
-      const j = await post('/v1/geocode', { q:'Černelčeva cesta 8, Brežice', country:'SI', limit:1 });
-      const x = j.results[0], loc = x && x.location;
-      if (!loc || !isFinite(+loc.lat) || !isFinite(+loc.lon)) return { ok:false, ms:Date.now() - t0, msg:'Addrova je odgovoril, a naslova ni našel.' };
-      const d = Math.round(dkm(+loc.lat, +loc.lon, BASE_POI.lat, BASE_POI.lon) * 1000);
-      return { ok:d < 3000, ms:Date.now() - t0, d, prec:String(x.precision || ''), label:String(x.label || ''), msg:d < 3000 ? 'Povezava deluje.' : 'Addrova je odgovoril, a točka je daleč od postaje (' + d + ' m).' };
-    } catch(e){ return { ok:false, ms:Date.now() - t0, msg:e.message, code:e.code }; }
-  }
-  function clear(){ mem.clear(); R.dead = ''; R.coolUntil = 0; R.fails = 0; setStatus('idle'); }
-  const info = () => ({ configured:configured(), on:enabled(), usable:usable(), status:R.status, err:R.err, calls:R.calls, errors:R.errors, hits:R.hits, attr:R.attr, lastOk:R.lastOk, cooling:Math.max(0, R.coolUntil - Date.now()), dead:R.dead, cached:mem.size, host:(() => { try { return new URL(base()).host; } catch(e){ return ''; } })(), keyFromConfig:!!String(AC.key || '').trim(), keyLocal:(() => { try { return !!store.get('kp.akey'); } catch(e){ return false; } })() });
-  Object.assign(R, { enabled, configured, usable, find, findAll, test, clear, forget:clear, info, precOf });
-  return R;
-})();
-
-function addrovaCard(){
-  const i = ADDROVA.info(), t = UI.addrovaTest, G = (S.settings.geocode || {});
-  const tone = !i.configured ? 'warn' : !i.on ? 'warn' : i.dead || i.status === 'error' ? 'bad' : i.status === 'ok' ? 'ok' : 'info';
-  const txt = !i.configured ? 'ključ ni vnesen' : !i.on ? 'izklopljeno' : i.dead ? 'ključ zavrnjen' : i.status === 'error' ? 'napaka' : i.status === 'ok' ? 'deluje' : 'pripravljeno';
-  const test = t ? (t.running ? '<span class="chip info">Preverjam …</span>' : `<div class="banner ${t.ok ? '' : 'warn'}"><span>${IC.info}</span><div><b>${t.ok ? 'Addrova deluje' : 'Preizkus ni uspel'}</b>${t.d != null ? ` · ZD Brežice najden ${t.d} m od znane točke (${esc(t.prec || '')}, ${t.ms} ms)` : ''}<br>${esc(t.msg || '')}</div></div>`) : '';
-  return `<div class="card card-pad stack" style="gap:12px"><div class="card-head" style="margin:0"><h3>Addrova: naslovi iz registra GURS (neobvezno)</h3><span class="chip ${tone}">${txt}</span></div>
-    <div class="banner"><span>${IC.info}</span><div>Če vpišeš ključ, aplikacija za naslov, ki ga ni v lokalnem registru (GURS, zgoraj) ali v naslovi.json, vpraša spletni iskalnik <b>Addrova</b>, ki uporablja isti uradni register (CC BY 4.0). Addrova dobi <b>samo besedilo naslova</b> (brez imena pacienta, telefona, naloga ali ure), ne med tipkanjem, ampak ob izračunu točke. Naslovi pacientov so osebni podatki: pred uporabo to preveri s pooblaščencem za varstvo podatkov. Brez ključa se Addrova nikoli ne pokliče.</div></div>
-    <div class="stack" style="gap:8px"><label class="row" style="gap:8px;flex-wrap:nowrap"><input type="checkbox" data-path="settings.geocode.addrova" data-bool="1" ${G.addrova !== false ? 'checked' : ''}> Uporabi Addrova za točke naslovov</label></div>
-    <div class="field full"><label for="akey">Ključ API ${i.keyLocal ? '<span class="chip ok">shranjen na tej napravi</span>' : i.keyFromConfig ? '<span class="chip ok">v config.js</span>' : ''}</label>
-      <div class="row" style="flex-wrap:nowrap"><input id="akey" type="password" autocomplete="off" spellcheck="false" placeholder="${i.keyLocal ? 'vpiši novega, da zamenjaš' : 'ključ iz konzole Addrova'}"><button type="button" class="btn sm" data-act="akeySave">Shrani</button>${i.keyLocal ? '<button type="button" class="btn sm danger" data-act="akeyClear">Odstrani</button>' : ''}</div>
-      <span class="hint">Ključ vpisan tu velja samo za to napravo. Za vse naprave ga vpiši v config.js (addrova.key). V obeh primerih ga v konzoli Addrova omeji na izvor te strani (»allowed origins«); ključ v brskalniku je vedno viden tistemu, ki ima dostop do naprave.</span></div>
-    <div class="row"><button type="button" class="btn sm" data-act="addrovaTest" ${i.configured ? '' : 'disabled'}>Preveri Addrova</button><span class="hint">Poskusno iskanje: Černelčeva cesta 8, Brežice (en zahtevek).</span></div>
-    ${test}
-    <p class="hint" style="margin:0">V tej seji: ${i.calls} zahtevkov${i.errors ? ', ' + i.errors + ' napak' : ''}, ${i.hits} zadetkov${i.host ? ' · strežnik: ' + esc(i.host) : ''}. Vir podatkov: ${esc(i.attr || 'Register naslovov, GURS (CC BY 4.0), prek Addrova')}.</p></div>`;
-}

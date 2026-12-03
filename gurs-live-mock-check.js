@@ -36,7 +36,7 @@ ctx.__fetch = fakeFetch; ctx.__nomUsed = 0; ev('(() => { const m = new Map(); GU
 ev('GEOC.fetch = async () => { __nomUsed++; throw new TypeError("nominatim must not be used in this test"); }; GEOC.minGap = 0;');
 const dm = (a, b, c, d) => { const r = x => x * Math.PI / 180, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2; return 12742000 * Math.asin(Math.sqrt(h)); };
 let bad = 0;
-const known = (name, happened, extra) => console.log('KNOWN ' + name + ' -> ' + (happened ? 'falls through to Addrova/Nominatim (as before the change)' : 'resolved by GURS') + (extra ? '  ' + extra : ''));
+const known = (name, happened, extra) => console.log('KNOWN ' + name + ' -> ' + (happened ? 'falls through to Nominatim (as before the change)' : 'resolved by GURS') + (extra ? '  ' + extra : ''));
 const line = (name, ok, extra) => { if (!ok) bad++; console.log((ok ? 'ok   ' : 'FAIL ') + name + (extra ? '  ' + extra : '')); };
 const near = (r, la, lo, tol = 10) => r && dm(r.lat, r.lon, la, lo) <= tol;
 const show = r => r ? `${r.lat}, ${r.lon}${r.cached ? ' (cached)' : ''}` : 'null';

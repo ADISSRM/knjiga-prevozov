@@ -11,7 +11,7 @@
    Natančnost vsake točke je zapisana (hisna | ulica | naselje | ustanova | rocno) in se pokaže ob kilometrini: ~ pomeni, da OSM za ta naslov
    nima hišne številke. Takrat dispečer točko popravi na zemljevidu (shrani se v S.geoFix in velja za vse naprave).
    Podatki: © prispevajoči k OpenStreetMap (ODbL). Lasten strežnik ali drug Nominatim-združljiv: config.js → geocode.url.
-   v2_13: pred Nominatimom se uporabita register naslovov GURS (lokalno, geo() v 30-core.js) in, če je vnesen ključ, Addrova (59-gurs.js);
+   v2_13: pred Nominatimom se uporabi register naslovov GURS (lokalno, geo() v 30-core.js);
    Nominatim ostane zadnji vir. Ročni popravki (S.geoFix) imajo vedno prednost.
    ===================================================================== */
 const GEOC = (() => {
@@ -20,9 +20,7 @@ const GEOC = (() => {
   const base = () => { const u = GC.url === undefined ? DEF_URL : String(GC.url || ''); return /^https:\/\//.test(u) ? u.replace(/\/+$/, '') : ''; };
   const gs = () => (typeof S !== 'undefined' && S && S.settings && S.settings.geocode) || { on:true, auto:true };
   const nomOn = () => !!base() && gs().on !== false;
-  const addrovaOn = () => typeof ADDROVA !== 'undefined' && ADDROVA.enabled();
-  const addrovaUp = () => addrovaOn() && ADDROVA.usable();
-  const enabled = () => nomOn() || addrovaOn();
+  const enabled = () => nomOn();
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const mem = new Map();          // ključ naslova -> rezultat (samo ta seja)
   const inflight = new Map();
@@ -47,7 +45,7 @@ const GEOC = (() => {
   const patientHit = k => { const ps = (typeof S !== 'undefined' && S && S.patients) || []; for (const p of ps) if (p.gc && p.gc.k === k && p.addr && key(p.addr) === k && isFinite(p.gc.lat) && isFinite(p.gc.lon)) return p.gc; return null; };
   function remember(k, res){
     mem.set(k, res);
-    if (res.src !== 'osm' && res.src !== 'addrova' && res.src !== 'gurs') return;
+    if (res.src !== 'osm' && res.src !== 'gurs') return;
     let any = false;
     for (const p of ((typeof S !== 'undefined' && S && S.patients) || [])) if (p.addr && key(p.addr) === k){ p.gc = { k, lat:+res.lat.toFixed(6), lon:+res.lon.toFixed(6), prec:res.prec, src:res.src, at:new Date().toISOString() }; any = true; }
     if (any && typeof save === 'function') save();
@@ -174,7 +172,7 @@ const GEOC = (() => {
       }
     }
     if (!enabled()) return Promise.reject(Object.assign(new Error('Iskanje naslovov je izklopljeno (Nastavitve → Izračun).'), { code:'off' }));
-    if (!(nomOn() && Date.now() >= coolUntil) && !addrovaUp()) return Promise.reject(Object.assign(new Error((nomOn() ? R.err : '') || (addrovaOn() ? (ADDROVA.info().err || 'Addrova trenutno ni na voljo.') : '') || 'Iskanje naslovov počiva (omejitev strežnika).'), { code:'limit' }));
+    if (!(nomOn() && Date.now() >= coolUntil)) return Promise.reject(Object.assign(new Error((nomOn() ? R.err : '') || 'Iskanje naslovov počiva (omejitev strežnika).'), { code:'limit' }));
     if (inflight.has(k)) return inflight.get(k);
     if ((neg.get(k) || 0) > Date.now() && !o.fresh) return Promise.reject(Object.assign(new Error('Naslova ni mogoče najti v OpenStreetMap: dodaj kraj ali popravi zapis.'), { code:'unknown' }));
     const p = queue(() => lookup(an, k)).then(r => (stale && (RANK[r.prec] ?? 2) > (RANK[stale.prec] ?? 2)) ? stale : r).catch(e => {
@@ -191,7 +189,7 @@ const GEOC = (() => {
   /* v2_14: register naslovov GURS prek spleta — za naslove, ki jih uvožena
      datoteka ne vsebuje. Točna hišna številka, brez ključa; zadetek se shrani
      za vedno (glej GURS.live). Nikoli ne ugiba: če hišne številke ni, vrne null
-     in nadaljuje po starem (Addrova, Nominatim, središče naselja z opozorilom). */
+     in nadaljuje po starem (Nominatim, središče naselja z opozorilom). */
   async function viaGurs(an){
     if (typeof GURS === 'undefined' || typeof GURS.remote !== 'function') return null;
     if (!an || an.mode !== 'search') return null;               // 'import', 'poi', 'settlement' ne potrebujejo poizvedbe
@@ -216,23 +214,13 @@ const GEOC = (() => {
       return { lat:r.lat, lon:r.lon, prec:'hisna', src:'gurs', disp:'GURS: ' + (r.label || ''), warn:r.warn || '' };
     } catch(e){ return null; }
   }
-  /* v2_13: Addrova (GURS) pred Nominatimom. Napaka Addrova ni usodna, če je na voljo drug vir. */
-  async function viaAddrova(an){
-    if (!addrovaUp() || isHr(an)) return null;
-    const cen = an.cen;
-    try { return await ADDROVA.find(placeQ(an), { cen, maxOff:cen ? (cen.kind === 'mesto' ? 30 : 30) : undefined, noPlace:!cen }); }
-    catch(e){ if (!nomUp()) throw e; return null; }
-  }
   const done = (k, res) => { R.lastOk = Date.now(); setStatus('ok'); remember(k, res); return res; };
   async function lookup(an, k){
     const gh = await viaGurs(an);
     if (gh && exactPrec(gh.prec)) return done(k, gh);
-    const ah = await viaAddrova(an);
-    if (ah && exactPrec(ah.prec)) return done(k, ah);
-    if (!nomUp()){ if (ah) return done(k, ah); throw Object.assign(new Error('Iskanje naslovov počiva (omejitev strežnika).'), { code:'limit' }); }
+    if (!nomUp()) throw Object.assign(new Error('Iskanje naslovov počiva (omejitev strežnika).'), { code:'limit' });
     let o;
-    try { o = await lookupOsm(an, k); } catch(e){ if (ah) return done(k, ah); throw e; }
-    if (ah && (RANK[ah.prec] ?? 2) < (RANK[o.prec] ?? 2)) return done(k, ah);   // Addrova ima ulico, OSM samo kraj
+    try { o = await lookupOsm(an, k); } catch(e){ throw e; }
     return o;
   }
   /* Iz seznama Nominatim zadetkov izbere prvega, ki ni v drugem kraju in (če je znan) ima pravo hišno številko. */
@@ -312,12 +300,7 @@ const GEOC = (() => {
         }
       } catch(e){}
     }
-    if (addrovaUp()){
-      try {
-        const a = await queue(() => ADDROVA.find(q, { near, maxKm }));
-        if (a && a.prec !== 'nejasno'){ R.lastOk = Date.now(); setStatus('ok'); return { lat:a.lat, lon:a.lon, prec:a.prec, disp:'Addrova (GURS): ' + (a.label || q).slice(0, 140) }; }
-      } catch(e){ if (!nomUp()) throw e; }
-    }
+
     if (!nomOn()) return null;
     const dLat = maxKm / 111, dLon = maxKm / (111 * Math.max(0.2, Math.cos(near.lat * Math.PI / 180)));
     const list = await queue(() => http(searchPath(q, { cc:'si,hr', box:[near.lon - dLon, near.lat + dLat, near.lon + dLon, near.lat - dLat] })));
@@ -332,13 +315,9 @@ const GEOC = (() => {
   /* Iskanje za urejevalnik točke (zemljevid): do 6 zadetkov katere koli natančnosti v krogu maxKm; uporabnik izbere pravega in ga po potrebi premakne. */
   async function placeFind(q, near, maxKm){
     const out = [], dupe = (lat, lon) => out.some(o => dkm(o.lat, o.lon, lat, lon) < 0.015);
-    // 1) register naslovov GURS, lokalno (brez omrežja), nato 2) Addrova, nato 3) OpenStreetMap
+    // 1) register naslovov GURS, lokalno (brez omrežja), nato 2) OpenStreetMap
     try { const gh = GURS_HOOK.lookup && GURS_HOOK.lookup(q); if (gh) out.push({ lat:+gh.lat.toFixed(6), lon:+gh.lon.toFixed(6), prec:'hisna', disp:'GURS: ' + gh.label }); } catch(e){}
     let firstErr = null;
-    if (addrovaUp()){
-      try { (await queue(() => ADDROVA.findAll(q))).forEach(a => { if (!dupe(a.lat, a.lon) && dkm(a.lat, a.lon, near.lat, near.lon) <= maxKm) out.push(a); }); }
-      catch(e){ firstErr = e; }
-    }
     if (!nomUp()){ if (!out.length && firstErr) throw firstErr; return out.slice(0, 6); }
     let list = [];
     try {
@@ -353,7 +332,7 @@ const GEOC = (() => {
     R.lastOk = Date.now(); setStatus('ok');
     return out;
   }
-  const auto = () => enabled() && gs().auto !== false && (Date.now() >= coolUntil || addrovaUp());
+  const auto = () => enabled() && gs().auto !== false && (Date.now() >= coolUntil);
   function clear(){ mem.clear(); neg.clear(); inflight.clear(); coolUntil = 0; setStatus('idle'); }
   /* Ob odjavi pozabi vse naslove iz pomnilnika (točke pacientov ostanejo samo v njihovem zapisu v bazi). */
   function forget(){ clear(); wait.length = 0; }

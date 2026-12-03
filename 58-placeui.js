@@ -1,7 +1,7 @@
 /* v2_12_1: točka reševalne postaje, ustanove ali klinike: izbira na zemljevidu in iskanje po naslovu (Nastavitve → Klinike).
    Ročna točka ima vedno prednost pred točko iz OpenStreetMap in pred vgrajeno približno točko in se nikoli ne prepiše.
    Vgrajena ustanova (npr. SB Novo mesto) in postaja: točka se shrani v S.placeGeo (natančnost »rocno«). Lastna ustanova ali klinika: v njen vpis (lat, lon). */
-const PLACE_SRC = { rocno:'ročno nastavljena', datoteka:'iz datoteke naslovi.json', gurs:'iz registra naslovov (GURS)', addrova:'najdena prek Addrova (GURS)', osm:'najdena v OpenStreetMap', priblizno:'vgrajena približna točka (ni preverjena)', nic:'ni točke' };
+const PLACE_SRC = { rocno:'ročno nastavljena', datoteka:'iz datoteke naslovi.json', gurs:'iz registra naslovov (GURS)', osm:'najdena v OpenStreetMap', priblizno:'vgrajena približna točka (ni preverjena)', nic:'ni točke' };
 const hasXYv = v => v != null && v !== '' && isFinite(+v);
 function placeTarget(key){
   const poi = POIS.find(p => p.n === key);
@@ -58,7 +58,7 @@ function placeRefresh(m){
   if (rs) rs.innerHTML = (m.res || []).map((r, i) => `<button type="button" class="btn sm" data-act="placeUse" data-i="${i}" title="${esc(r.disp || '')}"><span class="chip mono">${i + 1}</span> ${esc((r.disp || '').slice(0, 70))} <span class="dim">· ${esc(GEOC.PREC[r.prec] || '')}</span></button>`).join('');
   const sv = host.querySelector('[data-act="placeSave"]'), rv = host.querySelector('[data-act="placeReset"]');
   if (sv) sv.disabled = !m.pick;
-  if (rv) rv.disabled = !(cur && ['rocno', 'osm', 'datoteka', 'gurs', 'addrova'].includes(cur.src));
+  if (rv) rv.disabled = !(cur && ['rocno', 'osm', 'datoteka', 'gurs'].includes(cur.src));
   MAP.update(m.mk, placeSpec(m));
 }
 function renderPlacePick(host, m){
@@ -115,7 +115,7 @@ function placeReset(){
 /* Kartica postaje (izhodišče vseh voženj): vedno vidna na vrhu zavihka Klinike */
 function stationCard(){
   const g = pgOf(BASE_POI.n), osm = `https://www.openstreetmap.org/?mlat=${BASE_POI.lat}&mlon=${BASE_POI.lon}#map=18/${BASE_POI.lat}/${BASE_POI.lon}`;
-  const chip = g ? (g[2] === 'rocno' ? '<span class="chip ok">točka ročno nastavljena</span>' : isFileGeo(g) ? `<span class="chip ${g[2] === 'hisna' ? 'ok' : 'warn'}" title="${esc(g[4] || '')}">točka iz naslovi.json${g[2] === 'hisna' ? '' : ' (samo ulica)'}</span>` : isGursGeo(g) || isAddrovaGeo(g) ? `<span class="chip ok" title="${esc(g[4] || '')}">točka iz registra naslovov (GURS)${isAddrovaGeo(g) ? ' prek Addrova' : ''}</span>` : `<span class="chip ${g[2] === 'hisna' ? 'ok' : 'warn'}">točka iz OpenStreetMap${g[2] === 'hisna' ? '' : ' (samo ulica)'}</span>`) : '<span class="chip warn">točka ni preverjena</span>';
+  const chip = g ? (g[2] === 'rocno' ? '<span class="chip ok">točka ročno nastavljena</span>' : isFileGeo(g) ? `<span class="chip ${g[2] === 'hisna' ? 'ok' : 'warn'}" title="${esc(g[4] || '')}">točka iz naslovi.json${g[2] === 'hisna' ? '' : ' (samo ulica)'}</span>` : isGursGeo(g) ? `<span class="chip ok" title="${esc(g[4] || '')}">točka iz registra naslovov (GURS)</span>` : `<span class="chip ${g[2] === 'hisna' ? 'ok' : 'warn'}">točka iz OpenStreetMap${g[2] === 'hisna' ? '' : ' (samo ulica)'}</span>`) : '<span class="chip warn">točka ni preverjena</span>';
   const busy = PGEO.info().running;
   return `<div class="card card-pad stack" id="pl-station"><div class="card-head" style="margin:0"><h3>Reševalna postaja (ZD Brežice): izhodišče voženj</h3>${chip}</div>
     <p class="hint" style="margin:0">Od te točke se začne in na njej konča vsaka vožnja v razporedu, na zemljevidu in pri razdaljah. ${g ? '' : 'Vgrajena točka je približna in lahko stoji na napačnem mestu. '}Točko <b>izberi na zemljevidu</b> ali jo poišči po naslovu (po poslovnem registru je sedež ZD Brežice na Černelčevi cesti 8; Urgentni center z NMP je na Černelčevi cesti 17, SB Brežice na 15): če postaja stoji drugje, se dotakni prave točke.</p>
@@ -129,12 +129,11 @@ function stationCard(){
 const PG_FILE = 'naslovi.json';
 const ADDR_MAX = 40000;
 const isFileGeo = g => !!(g && String(g[4] || '').startsWith(PG_FILE));
-/* v2_13: točke iz registra naslovov GURS (lokalno: »GURS: …«, prek Addrova: »Addrova (GURS)…«). Lokalna točka GURS je tako kot točka iz datoteke zaščitena pred prepisom z iskanjem po omrežju. */
-const PG_GURS = 'GURS: ', PG_ADDROVA = 'Addrova (GURS)';
+/* v2_13: točke iz registra naslovov GURS (lokalno: »GURS: …«). Lokalna točka GURS je tako kot točka iz datoteke zaščitena pred prepisom z iskanjem po omrežju. */
+const PG_GURS = 'GURS: ';
 const isGursGeo = g => !!(g && String(g[4] || '').startsWith(PG_GURS));
-const isAddrovaGeo = g => !!(g && String(g[4] || '').startsWith(PG_ADDROVA));
 const isProtectedGeo = g => isFileGeo(g) || isGursGeo(g);
-const geoSrcOf = g => !g ? '' : g[2] === 'rocno' ? 'rocno' : isFileGeo(g) ? 'datoteka' : isGursGeo(g) ? 'gurs' : isAddrovaGeo(g) ? 'addrova' : 'osm';
+const geoSrcOf = g => !g ? '' : g[2] === 'rocno' ? 'rocno' : isFileGeo(g) ? 'datoteka' : isGursGeo(g) ? 'gurs' : 'osm';
 /* [lat, lon] ali null; obrnjen vrstni red (lon, lat) se popravi; sprejeto je območje Slovenije z okolico (npr. Zagreb, Gradec, Trst) */
 function addrCoord(a, b){
   a = +a; b = +b; if (!isFinite(a) || !isFinite(b)) return null;
