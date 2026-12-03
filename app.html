@@ -866,9 +866,9 @@ const BREZICE_STREETS = ['Cesta prvih borcev','Trg izgnancev','Cesta bratov Mila
 /* Ustanove (cilji prevozov). Koordinate približne. */
 const DIA_DEFAULT = 'Dializni center Krško';   // privzeti dializni center (Nastavitve → Dializa ga lahko spremeni)
 const POIS = [
-  { n:'SB Brežice', al:['sb brezice','bolnisnica brezice','splosna bolnisnica brezice','sb brez','sbb','sb b','nbo','interni oddelek','int ii','int i','int 1','int 2','s b b','kt','ct','itp'], lat:45.9085144, lon:15.5935385, sub:'Splošna bolnišnica Brežice', home:true, extra:3, gq:'Splošna bolnišnica Brežice, Brežice', pq:'Černelčeva cesta 15, 8250 Brežice' },
+  { n:'SB Brežice', al:['sb brezice','bolnisnica brezice','splosna bolnisnica brezice','sb brez','sbb','sb b','nbo','interni oddelek','int ii','int i','int 1','int 2','s b b','kt','ct','itp'], lat:45.9090027, lon:15.5948550, sub:'Splošna bolnišnica Brežice', home:true, extra:3, gq:'Splošna bolnišnica Brežice, Brežice', pq:'Černelčeva cesta 15, 8250 Brežice' },
   { n:'Dializni center Krško', al:['dializa','dializni center','dializa kk','kk dializa','dializa k k','nefrodial','nefrodial kk','nefrodial krsko','dializa krsko','dializni center krsko'],dia:true, lat:45.9431461, lon:15.4812993, sub:'Dializni center Krško (Nefrodial)', extra:3, gq:'Nefrodial dializni center Krško' },
-  { n:'ZD Brežice', al:['zd brezice','zdravstveni dom brezice','rp brezice','resevalna postaja','zd b'],ex:['zd'], lat:45.9097581, lon:15.597539, sub:'Zdravstveni dom Brežice', home:true, extra:2, gq:'Zdravstveni dom Brežice, Brežice', pq:'Černelčeva cesta 8, 8250 Brežice' },
+  { n:'ZD Brežice', al:['zd brezice','zdravstveni dom brezice','rp brezice','resevalna postaja','zd b'],ex:['zd'], lat:45.9080340, lon:15.5940308, sub:'Zdravstveni dom Brežice', home:true, extra:2, gq:'Zdravstveni dom Brežice, Brežice', pq:'Černelčeva cesta 8, 8250 Brežice' },
   { n:'ZD Krško', al:['zd krsko','zdravstveni dom krsko','zd kk','zdkk'], lat:45.942996, lon:15.4835539, sub:'Zdravstveni dom Krško', extra:2, gq:'Zdravstveni dom Krško, Krško' },
   { n:'SB Novo mesto', al:['sb novo mesto','bolnisnica novo mesto','sb nm','sbnm'], lat:45.7999896, lon:15.1638668, sub:'Splošna bolnišnica Novo mesto', extra:5, gq:'Splošna bolnišnica Novo mesto, Novo mesto' },
   { n:'SB Celje', al:['sb celje','bolnisnica celje'], lat:46.233603, lon:15.2615071, sub:'Splošna bolnišnica Celje', extra:5, gq:'Splošna bolnišnica Celje, Celje' },
@@ -876,15 +876,15 @@ const POIS = [
   { n:'Onkološki inštitut Ljubljana', al:['onkoloski institut','oi ljubljana','oi lj','oil','onkologija','onkolosko','onkoloski','lj onkolosko','lj onkologija','o i lj'], lat:46.052645, lon:14.5207841, sub:'Zaloška cesta, Ljubljana', extra:5, gq:'Onkološki inštitut Ljubljana, Zaloška cesta 2, Ljubljana' },
   { n:'Stomatološka klinika Ljubljana', al:['stomatoloska klinika','stomatoloska klinika lj','stomatoloska lj','stomatoloska','stomatologija lj','zobna klinika lj'], lat:46.051826, lon:14.5194972, sub:'Hrvatski trg, Ljubljana (preveri)', extra:5, gq:'Stomatološka klinika, Hrvatski trg 6, Ljubljana' },
   { n:'URI Soča Ljubljana', al:['uri soca','soca','rehabilitacija'], lat:46.0678197, lon:14.5248562, sub:'Linhartova, Ljubljana', extra:5, gq:'URI Soča, Linhartova cesta 51, Ljubljana' },
-  { n:'IMI Ljubljana', al:['imi lj','imi','imi ljubljana','institut za mikrobiologijo','mikrobiologija ljubljana'], lat:46.052928, lon:14.5238068, sub:'Inštitut za mikrobiologijo in imunologijo, Zaloška cesta 4, Ljubljana (preveri)', extra:3, gq:'Inštitut za mikrobiologijo in imunologijo, Zaloška cesta 4, Ljubljana' },
+  { n:'IMI Ljubljana', al:['imi lj','imi','imi ljubljana','institut za mikrobiologijo','mikrobiologija ljubljana'], lat:46.0526972, lon:14.5240386, sub:'Inštitut za mikrobiologijo in imunologijo, Zaloška cesta 4, Ljubljana', extra:3, gq:'Inštitut za mikrobiologijo in imunologijo, Zaloška cesta 4, Ljubljana' },
   { n:'SB Trbovlje', al:['sb trbovlje','bolnisnica trbovlje','splosna bolnisnica trbovlje','sb trb'], lat:46.1533407, lon:15.0469472, sub:'Splošna bolnišnica Trbovlje (preveri)', extra:5, gq:'Splošna bolnišnica Trbovlje, Trbovlje' },
   { n:'ZD Sevnica', al:['zd sevnica','zdravstveni dom sevnica'], lat:46.0104543, lon:15.3022956, sub:'Zdravstveni dom Sevnica (preveri)', extra:2, gq:'Zdravstveni dom Sevnica, Sevnica' },
   { n:'Spar Brežice (Carlos)', al:['carlos','spar','carlos spar','carlos caffe','carlos kavarna','spar brezice'], lat:45.9089162, lon:15.597602, sub:'Prevzemna točka pri trgovini Spar (preveri)', home:true, extra:0, gq:'Spar Brežice, Brežice' },
   { n:'DSO Loka', al:['dso loka','loka','trubarjev dom','dom upokojencev loka','dso loka pri zidanem mostu'], lat:46.0560165, lon:15.2073136, sub:'Trubarjev dom upokojencev, Loka pri Zidanem Mostu (preveri)', extra:3, gq:'Trubarjev dom upokojencev Loka pri Zidanem Mostu' },
   { n:'Šmarješke Toplice', al:['smarjeske toplice','smarjeske','zdravilisce smarjeske toplice','toplice smarjeske'], lat:45.8635412, lon:15.2239467, sub:'Zdravilišče Šmarješke Toplice (preveri)', extra:5, gq:'Zdravilišče Šmarješke Toplice' },
-  { n:'Zdravilišče Laško', al:['zdravilisce lasko','terme lasko','lasko zdravilisce'], lat:46.1620955, lon:15.2322725, sub:'Zdravilišče Laško (preveri)', extra:5, gq:'Zdravilišče Laško, Zdraviliška cesta 4, Laško' },
+  { n:'Zdravilišče Laško', al:['zdravilisce lasko','terme lasko','lasko zdravilisce'], lat:46.1598333, lon:15.2323132, sub:'Zdravilišče Laško', extra:5, gq:'Zdravilišče Laško, Zdraviliška cesta 4, Laško' },
   { n:'Terme Čatež', al:['terme catez','catez terme','hotel catez','zdravilisce catez'], lat:45.8904438, lon:15.6258843, sub:'Terme Čatež (preveri)', extra:3, gq:'Terme Čatež, Topliška cesta 35, Čatež ob Savi' },
-  { n:'DSO Brežice', al:['dso','dom starejsih obcanov','dom starejsih','dom upokojencev brezice'], lat:45.8998038, lon:15.5939925, sub:'Dom starejših občanov Brežice (preveri naslov)', home:true, extra:2, gq:'Dom starejših občanov Brežice, Brežice' },
+  { n:'DSO Brežice', al:['dso','dom starejsih obcanov','dom starejsih','dom upokojencev brezice'], lat:45.8997918, lon:15.5944628, sub:'Dom starejših občanov Brežice', home:true, extra:2, gq:'Dom starejših občanov Brežice, Brežice' },
   { n:'UKC Maribor', al:['ukc maribor','kc maribor'], lat:46.5527166, lon:15.6488667, sub:'Univerzitetni klinični center Maribor', extra:10, gq:'UKC Maribor, Ljubljanska ulica 5, Maribor' },
   { n:'Klinika Golnik', al:['golnik','bolnisnica golnik'], lat:46.3290201, lon:14.3329747, sub:'Univerzitetna klinika Golnik', extra:5, gq:'Univerzitetna klinika Golnik, Golnik 36, Golnik' },
   { n:'KBC Zagreb', al:['zagreb','kbc zagreb'], lat:45.8245534, lon:16.0061157, sub:'Hrvaška', extra:10, gq:'KBC Zagreb, Kišpatićeva 12, Zagreb, Hrvaška' }
@@ -958,8 +958,8 @@ const CLINIC_SEED = [
   { p:"UKC Ljubljana", n:"Stomatološka klinika Ljubljana", al:["stomatologija"], addr:"Hrvatski trg 6, Ljubljana", lat:46.0517646, lon:14.5194817, stay:60 },
   { p:"UKC Ljubljana", n:"Klinika za nuklearno medicino", al:["nuklearna medicina"], addr:"Zaloška cesta 7, Ljubljana", lat:46.0546351, lon:14.5200892, stay:60 },
   { p:"UKC Ljubljana", n:"Klinični inštitut za klinično kemijo in biokemijo", al:["klinicna kemija, biokemija"], addr:"Zaloška cesta 7, Ljubljana", lat:46.0546351, lon:14.5200892, stay:60 },
-  { p:"UKC Ljubljana", n:"Klinični inštitut za radiologijo", al:["radiologija"], addr:"Njegoševa ulica 4, Ljubljana", lat:46.0532846, lon:14.5201155, stay:60 },
-  { p:"UKC Ljubljana", n:"Bolnica dr. Petra Držaja", al:["bolnica dr. petra drzaja"], addr:"Vodnikova ulica 62, Ljubljana", lat:46.067611, lon:14.4871398, stay:60 },
+  { p:"UKC Ljubljana", n:"Klinični inštitut za radiologijo", al:["radiologija"], addr:"Njegoševa cesta 4, Ljubljana", lat:46.0532846, lon:14.5201155, stay:60 },
+  { p:"UKC Ljubljana", n:"Bolnica dr. Petra Držaja", al:["bolnica dr. petra drzaja"], addr:"Vodnikova cesta 62, Ljubljana", lat:46.067611, lon:14.4871398, stay:60 },
   { p:"UKC Maribor", n:"Klinika za kirurgijo", al:["klinika za kirurgijo"], addr:"Ljubljanska ulica 5, Maribor", lat:46.5527166, lon:15.6488667, stay:60 },
   { p:"UKC Maribor", n:"Klinični oddelek za abdominalno in splošno kirurgijo", al:["klinicni oddelek za abdominalno in splosno kirurgijo"], addr:"Ljubljanska ulica 5, Maribor", lat:46.5527166, lon:15.6488667, stay:60 },
   { p:"UKC Maribor", n:"Oddelek za vaskularno in endovaskularno kirurgijo", al:["oddelek za vaskularno in endovaskularno kirurgijo"], addr:"Ljubljanska ulica 5, Maribor", lat:46.5527166, lon:15.6488667, stay:60 },
@@ -1754,6 +1754,10 @@ function normalizeState(){
   if (!S.settings.v6){   // v2_28: popravi koordinate klinik na točne lokacije (Nominatim)
     CLINIC_SEED.forEach(c => { const p = S.places.find(x => x.parent === c.p && x.n === c.n); if (p){ p.lat = c.lat ?? null; p.lon = c.lon ?? null; if (c.addr) p.addr = c.addr; p.al = Array.isArray(p.al) ? p.al : []; (c.al || []).forEach(a => { if (!p.al.includes(a)) p.al.push(a); }); } });
     S.settings.v6 = 1;
+  }
+  if (!S.settings.v7){   // v2_29: popravi naslove in koordinate klinik (IMI, Vodnikova, Njegoševa, POI) na točne lokacije
+    CLINIC_SEED.forEach(c => { const p = S.places.find(x => x.parent === c.p && x.n === c.n); if (p){ p.lat = c.lat ?? null; p.lon = c.lon ?? null; if (c.addr) p.addr = c.addr; p.al = Array.isArray(p.al) ? p.al : []; (c.al || []).forEach(a => { if (!p.al.includes(a)) p.al.push(a); }); } });
+    S.settings.v7 = 1;
   }
   if (S.diaPatients && S.diaPatients.length){
     S.diaPatients.forEach(dp => { if (!S.patients.some(p => norm(p.name) === norm(dp.name))) S.patients.push(migratePatient(blankPatient({ name:dp.name, addr:dp.from, phone:dp.phone, mode:dp.mode, dia:dp.group, demo:dp.demo }))); });

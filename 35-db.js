@@ -194,6 +194,10 @@ function normalizeState(){
     CLINIC_SEED.forEach(c => { const p = S.places.find(x => x.parent === c.p && x.n === c.n); if (p){ p.lat = c.lat ?? null; p.lon = c.lon ?? null; if (c.addr) p.addr = c.addr; p.al = Array.isArray(p.al) ? p.al : []; (c.al || []).forEach(a => { if (!p.al.includes(a)) p.al.push(a); }); } });
     S.settings.v6 = 1;
   }
+  if (!S.settings.v7){   // v2_29: popravi naslove in koordinate klinik (IMI, Vodnikova, Njegoševa, POI) na točne lokacije
+    CLINIC_SEED.forEach(c => { const p = S.places.find(x => x.parent === c.p && x.n === c.n); if (p){ p.lat = c.lat ?? null; p.lon = c.lon ?? null; if (c.addr) p.addr = c.addr; p.al = Array.isArray(p.al) ? p.al : []; (c.al || []).forEach(a => { if (!p.al.includes(a)) p.al.push(a); }); } });
+    S.settings.v7 = 1;
+  }
   if (S.diaPatients && S.diaPatients.length){
     S.diaPatients.forEach(dp => { if (!S.patients.some(p => norm(p.name) === norm(dp.name))) S.patients.push(migratePatient(blankPatient({ name:dp.name, addr:dp.from, phone:dp.phone, mode:dp.mode, dia:dp.group, demo:dp.demo }))); });
     S.diaPatients = [];
