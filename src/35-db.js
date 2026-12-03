@@ -186,6 +186,10 @@ function normalizeState(){
     CLINIC_SEED.forEach(c => { const p = S.places.find(x => x.parent === c.p && x.n === c.n); if (p){ p.al = Array.isArray(p.al) ? p.al : []; (c.al || []).forEach(a => { if (!p.al.includes(a)) p.al.push(a); }); } });
     S.settings.v4 = 1;
   }
+  if (!S.settings.v5){   // v2_27: dodaj manjkajoče klinike/oddelke iz razširjenega seznama (CLINIC_SEED) v že shranjene podatke
+    CLINIC_SEED.forEach(c => { if (!S.places.some(p => p.parent === c.p && p.n === c.n)) S.places.push({ id:'k'+S.places.length, parent:c.p, n:c.n, al:Array.isArray(c.al)?[...c.al]:[], addr:c.addr, lat:c.lat ?? null, lon:c.lon ?? null, stay:c.stay, extra:null }); });
+    S.settings.v5 = 1;
+  }
   if (S.diaPatients && S.diaPatients.length){
     S.diaPatients.forEach(dp => { if (!S.patients.some(p => norm(p.name) === norm(dp.name))) S.patients.push(migratePatient(blankPatient({ name:dp.name, addr:dp.from, phone:dp.phone, mode:dp.mode, dia:dp.group, demo:dp.demo }))); });
     S.diaPatients = [];
