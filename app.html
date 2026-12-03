@@ -1994,7 +1994,13 @@ const GEOC = (() => {
     if (isHr(an)) return null;                                  // naslov zunaj Slovenije: brez poizvedbe (zahteva 7)
     const cen = an.cen && isFinite(+an.cen.lat) && isFinite(+an.cen.lon) ? an.cen : null;
     const pa = parseAddr(an.t);
-    const town = pa.town || (an.g && an.g.kind === 'naselje' ? an.g.label : '') || (cen && cen.label) || '';
+    let town = pa.town || (an.g && an.g.kind === 'naselje' ? an.g.label : '') || (cen && cen.label) || '';
+    /* v2_15: naslov v poštni obliki »Dobova 25, 8250 Brežice« — hiša je v Dobovi, ne v Brežicah;
+       če je del pred vejico znano naselje, uporabi to naselje kot filter za GURS (ne poštno mesto). */
+    if (pa.town && pa.street && typeof geo === 'function'){
+      const g = geo(pa.street);
+      if (g && g.kind === 'naselje' && norm(g.label) === norm(pa.street)) town = g.label;
+    }
     const maxOff = cen ? (cen.kind === 'mesto' ? 60 : 60) : 0;
     /* Strukturiran vnos (ulica, naselje, številka) je natančnejši od prostega besedila: ime ustanove pred naslovom ne zmede iskanja. */
     const inp = (pa.street && pa.num) ? { u:pa.street, n:town, h:pa.num, d:pa.add } : an.t;
@@ -9325,7 +9331,8 @@ const GURS = (() => {
         if (!ll || !okPt(ll.lat, ll.lon)) continue;
         const d = o.cen && isFinite(+o.cen.lat) && isFinite(+o.cen.lon) ? dkm(ll.lat, ll.lon, +o.cen.lat, +o.cen.lon) : 0;
         const tol = Math.max(o.maxOff || 0, 60);                              // središča naselij so lahko nenatančna, zato velikodušno
-        if (o.cen && tol && d > tol) continue;                 // zadetek v drugem kraju: ne zaupaj
+        const settleExact = !!f.n && nk(pr.NASELJE_NAZIV || '') === nk(f.n);   // register vrne vrstico istega naselja: zaupaj ji (tudi če je središče nenatančno)
+        if (o.cen && tol && d > tol && !settleExact) continue;                 // zadetek v drugem kraju: ne zaupaj
         const pr2 = pr, lab = (pr2.ULICA_NAZIV ? pr2.ULICA_NAZIV + ' ' : '') + pr2.HS_STEVILKA + (pr2.HS_DODATEK || '') + ', ' + (pr2.NASELJE_NAZIV || f.n);
         found.push({ d, lat:+ll.lat.toFixed(6), lon:+ll.lon.toFixed(6), label:lab, eid:String(pr2.EID_NASLOV || ''),
           obcina:String(pr2.OBCINA_NAZIV || f.o || ''), posta:String(pr2.POSTNI_OKOLIS_NAZIV || ''), naselje:String(pr2.NASELJE_NAZIV || f.n || ''),

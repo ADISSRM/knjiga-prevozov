@@ -198,7 +198,13 @@ const GEOC = (() => {
     if (isHr(an)) return null;                                  // naslov zunaj Slovenije: brez poizvedbe (zahteva 7)
     const cen = an.cen && isFinite(+an.cen.lat) && isFinite(+an.cen.lon) ? an.cen : null;
     const pa = parseAddr(an.t);
-    const town = pa.town || (an.g && an.g.kind === 'naselje' ? an.g.label : '') || (cen && cen.label) || '';
+    let town = pa.town || (an.g && an.g.kind === 'naselje' ? an.g.label : '') || (cen && cen.label) || '';
+    /* v2_15: naslov v poštni obliki »Dobova 25, 8250 Brežice« — hiša je v Dobovi, ne v Brežicah;
+       če je del pred vejico znano naselje, uporabi to naselje kot filter za GURS (ne poštno mesto). */
+    if (pa.town && pa.street && typeof geo === 'function'){
+      const g = geo(pa.street);
+      if (g && g.kind === 'naselje' && norm(g.label) === norm(pa.street)) town = g.label;
+    }
     const maxOff = cen ? (cen.kind === 'mesto' ? 60 : 60) : 0;
     /* Strukturiran vnos (ulica, naselje, številka) je natančnejši od prostega besedila: ime ustanove pred naslovom ne zmede iskanja. */
     const inp = (pa.street && pa.num) ? { u:pa.street, n:town, h:pa.num, d:pa.add } : an.t;

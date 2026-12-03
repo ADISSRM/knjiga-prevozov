@@ -22,7 +22,7 @@ assert '<script' not in body and not re.search(r'\son[a-z]+=', body), 'v telesu 
 
 csp = "; ".join([
     "default-src 'none'",
-    "script-src 'self' https://www.gstatic.com",
+    "script-src 'self' https://www.gstatic.com https://static.cloudflareinsights.com",
     "style-src 'self' 'unsafe-inline'",
     # podlaga zemljevida: ploščice OpenStreetMap. Če v config.js zamenjaš tiles.url, dodaj njegov izvor sem.
     "img-src 'self' data: blob: https://tile.openstreetmap.org",

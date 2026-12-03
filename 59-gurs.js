@@ -447,7 +447,8 @@ const GURS = (() => {
         if (!ll || !okPt(ll.lat, ll.lon)) continue;
         const d = o.cen && isFinite(+o.cen.lat) && isFinite(+o.cen.lon) ? dkm(ll.lat, ll.lon, +o.cen.lat, +o.cen.lon) : 0;
         const tol = Math.max(o.maxOff || 0, 60);                              // središča naselij so lahko nenatančna, zato velikodušno
-        if (o.cen && tol && d > tol) continue;                 // zadetek v drugem kraju: ne zaupaj
+        const settleExact = !!f.n && nk(pr.NASELJE_NAZIV || '') === nk(f.n);   // register vrne vrstico istega naselja: zaupaj ji (tudi če je središče nenatančno)
+        if (o.cen && tol && d > tol && !settleExact) continue;                 // zadetek v drugem kraju: ne zaupaj
         const pr2 = pr, lab = (pr2.ULICA_NAZIV ? pr2.ULICA_NAZIV + ' ' : '') + pr2.HS_STEVILKA + (pr2.HS_DODATEK || '') + ', ' + (pr2.NASELJE_NAZIV || f.n);
         found.push({ d, lat:+ll.lat.toFixed(6), lon:+ll.lon.toFixed(6), label:lab, eid:String(pr2.EID_NASLOV || ''),
           obcina:String(pr2.OBCINA_NAZIV || f.o || ''), posta:String(pr2.POSTNI_OKOLIS_NAZIV || ''), naselje:String(pr2.NASELJE_NAZIV || f.n || ''),
