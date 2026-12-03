@@ -209,18 +209,25 @@ const GEOC = (() => {
     /* v2_16: nekatera naselja imajo različna uradna imena v GURS (npr. »Hrastje pri Cerkljah« je v registru »Hrastje«).
        Poskusimo več različic imena naselja, da najdemo hišno številko tudi, če je vpisano z drugim imenom. */
     const altNames = { 'hrastje pri cerkljah': ['Hrastje', 'Hrastje pri Cerkljah'], 'hrastje': ['Hrastje', 'Hrastje pri Cerkljah'] };
-    const candidates = altNames[norm(town)] || [town || ''];
-    for (const cn of candidates){
+    const townCandidates = altNames[norm(town)] || [town || ''];
+    /* v2_21: nekatere ceste so v GURS registrirane pod drugim imenom (npr. »Trnska pot« v Brežicah je del ceste »Prežihova-Kregarjeva-Trnska pot«).
+       Poskusimo več različic imena ulice, da najdemo hišno številko tudi, če je vpisana s krajšim imenom. */
+    const streetAlt = { 'trnska pot': ['Trnska pot', 'Prežihova-Kregarjeva-Trnska pot', 'Prežihova Kregarjeva Trnska pot'] };
+    const streetCandidates = streetAlt[norm(pa.street)] || (pa.street ? [pa.street] : ['']);
+    for (const cn of townCandidates){
       if (!cn) continue;
-      const inp2 = (pa.street && pa.num) ? { u:pa.street, n:cn, h:pa.num, d:pa.add } : (typeof inp === 'string' ? inp : Object.assign({}, inp, { n: cn }));
-      try {
+      for (const sn of streetCandidates){
+        if (pa.street && !sn) continue;
+        const inp2 = (pa.street && pa.num) ? { u:sn, n:cn, h:pa.num, d:pa.add } : (typeof inp === 'string' ? inp : Object.assign({}, inp, { n: cn, u: sn }));
+        try {
         const r = await GURS.remote(inp2, { naselje:cn, cen, maxOff });
         if (!r || !isFinite(r.lat) || !isFinite(r.lon) || r.prec !== 'hisna') continue;   // samo prava hišna številka
         if (cen && dkm(r.lat, r.lon, cen.lat, cen.lon) > 60) continue;   // zadetek v drugem kraju: ne zaupaj
         if (!cen && dkm(r.lat, r.lon, BASE_POI.lat, BASE_POI.lon) > 90) continue;   // kraj ni prepoznan: ne sprejmi točke po vsej državi
         return { lat:r.lat, lon:r.lon, prec:'hisna', src:'gurs', disp:'GURS: ' + (r.label || ''), warn:r.warn || '' };
       } catch(e){ /* poskus z naslednjim imenom */ }
-    }
+      }   // end streetCandidates
+    }   // end townCandidates
     return null;
   }
   const done = (k, res) => { R.lastOk = Date.now(); setStatus('ok'); remember(k, res); return res; };
