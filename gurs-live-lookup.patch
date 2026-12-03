@@ -1,0 +1,1283 @@
+diff -ruN a/source/app.html b/source/app.html
+--- a/source/app.html	2026-12-03 08:49:30.973771099 +0000
++++ b/source/app.html	2026-12-03 08:49:30.977579724 +0000
+@@ -1834,7 +1834,7 @@
+   const patientHit = k => { const ps = (typeof S !== 'undefined' && S && S.patients) || []; for (const p of ps) if (p.gc && p.gc.k === k && p.addr && key(p.addr) === k && isFinite(p.gc.lat) && isFinite(p.gc.lon)) return p.gc; return null; };
+   function remember(k, res){
+     mem.set(k, res);
+-    if (res.src !== 'osm' && res.src !== 'addrova') return;
++    if (res.src !== 'osm' && res.src !== 'addrova' && res.src !== 'gurs') return;
+     let any = false;
+     for (const p of ((typeof S !== 'undefined' && S && S.patients) || [])) if (p.addr && key(p.addr) === k){ p.gc = { k, lat:+res.lat.toFixed(6), lon:+res.lon.toFixed(6), prec:res.prec, src:res.src, at:new Date().toISOString() }; any = true; }
+     if (any && typeof save === 'function') save();
+@@ -1928,6 +1928,22 @@
+   const placeQ = an => { const cen = an.cen; let q = an.t; const town = String((cen && cen.label) || '').split(' - ')[0]; if (cen && town && !norm(q).includes(norm(town))) q += ', ' + town; return q; };
+   const isHr = an => HR_TOWN.test(an.t) || (an.g && an.g.kind === 'mesto' && HR_TOWN.test(an.g.label || ''));
+   const nomUp = () => nomOn() && Date.now() >= coolUntil;
++  /* v2_14: register naslovov GURS prek spleta — za naslove, ki jih uvožena
++     datoteka ne vsebuje. Točna hišna številka, brez ključa; zadetek se shrani
++     za vedno (glej GURS.live). Nikoli ne ugiba: če hišne številke ni, vrne null
++     in nadaljuje po starem (Addrova, Nominatim, središče naselja z opozorilom). */
++  async function viaGurs(an){
++    if (typeof GURS === 'undefined' || typeof GURS.remote !== 'function') return null;
++    if (!an || an.mode !== 'search') return null;               // 'import', 'poi', 'settlement' ne potrebujejo poizvedbe
++    if (isHr(an)) return null;                                  // naslov zunaj Slovenije: brez poizvedbe (zahteva 7)
++    const cen = an.cen && isFinite(+an.cen.lat) && isFinite(+an.cen.lon) ? an.cen : null;
++    try {
++      const r = await GURS.remote(an.t, { naselje: (an.g && an.g.kind === 'naselje' ? an.g.label : '') });
++      if (!r || !isFinite(r.lat) || !isFinite(r.lon)) return null;
++      if (cen && dkm(r.lat, r.lon, cen.lat, cen.lon) > (cen.kind === 'mesto' ? 16 : 9)) return null;   // zadetek v drugem kraju: ne zaupaj
++      return { lat:r.lat, lon:r.lon, prec:'hisna', src:'gurs', disp:'GURS: ' + (r.label || '') };
++    } catch(e){ return null; }
++  }
+   /* v2_13: Addrova (GURS) pred Nominatimom. Napaka Addrova ni usodna, če je na voljo drug vir. */
+   async function viaAddrova(an){
+     if (!addrovaUp() || isHr(an)) return null;
+@@ -1937,6 +1953,8 @@
+   }
+   const done = (k, res) => { R.lastOk = Date.now(); setStatus('ok'); remember(k, res); return res; };
+   async function lookup(an, k){
++    const gh = await viaGurs(an);
++    if (gh && exactPrec(gh.prec)) return done(k, gh);
+     const ah = await viaAddrova(an);
+     if (ah && exactPrec(ah.prec)) return done(k, ah);
+     if (!nomUp()){ if (ah) return done(k, ah); throw Object.assign(new Error('Iskanje naslovov počiva (omejitev strežnika).'), { code:'limit' }); }
+@@ -9054,7 +9072,198 @@
+   const setData = (sh, lo) => { shared = sh || []; local = lo || []; build(); R.loaded = true; };
+ 
+   if (typeof GURS_HOOK !== 'undefined'){ GURS_HOOK.lookup = lookup; GURS_HOOK.suggest = suggest; GURS_HOOK.count = count; }
+-  Object.assign(R, { init, importText, parse:parse_, parseAddr:parse, lookup, suggest, clear, forgetMemo:() => memo.clear(), exportJson, info, count, pack, unpack, label, setStore, setData, obcList, nk, DEF_OBC, SRC, MAXBYTES, okPt });
++  /* ---------- Register naslovov prek spleta (GURS OGC API) ----------
++     Zakaj: celotne Slovenije (1.103.845 naslovov) ni mogoče imeti v napravi.
++     Poizvedba vrne točno hišno številko (E, N v D96/TM) in EID_NASLOV.
++     Vsak zadetek se shrani v IndexedDB -> isti naslov drugič dela brez povezave.
++     Brez ključa, brez računa, brez piškotkov. */
++  const LIVE = (() => {
++    const API = 'https://ipi.eprostor.gov.si/wfs-si-gurs-rn/ogc/features/collections/SI.GURS.RN:REGISTER_NASLOVOV/items';
++    const DBN = 'kp.gurslive', ST = 'addr', KEEP = 25000, TMO = 5000;
++    const TTL = 365 * 864e5;            // zadetek velja leto dni, nato se tiho osveži (ulice se preštevilčijo)
++    const mem = new Map();
++    let db = null, openPr = null, writes = 0;
++    const R = { on:true, calls:0, hits:0, errors:0, lastOk:0 };
++
++    /* ---- shramba (IndexedDB; če ni na voljo, samo pomnilnik te seje) ---- */
++    function open(){
++      if (db) return Promise.resolve(db);
++      if (openPr) return openPr;
++      openPr = new Promise(res => {
++        let done = false; const fin = v => { if (!done){ done = true; db = v; res(v); } };
++        try {
++          if (typeof indexedDB === 'undefined') return fin(null);
++          const rq = indexedDB.open(DBN, 1);
++          rq.onupgradeneeded = () => { try { rq.result.createObjectStore(ST); } catch(e){} };
++          rq.onsuccess = () => fin(rq.result);
++          rq.onerror = () => fin(null);
++          rq.onblocked = () => fin(null);
++          setTimeout(() => fin(db || null), 1500);
++        } catch(e){ fin(null); }
++      });
++      return openPr;
++    }
++    async function dbGet(k){
++      if (mem.has(k)) return mem.get(k);
++      const d = await open(); if (!d) return null;
++      return new Promise(res => {
++        try {
++          const r = d.transaction(ST, 'readonly').objectStore(ST).get(k);
++          r.onsuccess = () => res(r.result || null);
++          r.onerror = () => res(null);
++        } catch(e){ res(null); }
++      });
++    }
++    async function dbPut(k, v){
++      mem.set(k, v);
++      const d = await open(); if (!d) return;
++      try {
++        const s = d.transaction(ST, 'readwrite').objectStore(ST);
++        s.put(v, k);
++        if (++writes % 200 === 0){                       // mehka meja: najstarejši se brišejo
++          let i = 0;
++          try {
++            const c = s.openCursor();
++            c.onsuccess = () => { const x = c.result; if (!x) return; if (++i > KEEP) x.delete(); x.continue(); };
++          } catch(e){}
++        }
++      } catch(e){}
++    }
++
++    /* ---- naslov -> polja ---- */
++    const esc = v => String(v == null ? '' : v).replace(/'/g, "''");
++    const key = f => [nk(f.o || ''), nk(f.n || ''), nk(f.u || ''), String(+f.h), String(f.d || '').toLowerCase()].join('|');
++
++    function split(t){
++      const parts = String(t || '').split(',').map(x => x.trim()).filter(Boolean);
++      let n = '', rest = parts[0] || String(t || '');
++      if (parts.length > 1){
++        n = String(parts[parts.length - 1]).replace(/^\d{4}\s+/, '');
++        rest = parts.slice(0, -1).join(' ');
++      }
++      const m = /^(.*?)[\s,]+(\d+)\s*[\/\-–]?\s*([A-Za-z]?)$/.exec(rest.trim());   // 12a, 12 a, 12/a, 12-a
++      if (!m) return { o:'', n:n || rest.trim(), u:'', h:'', d:'' };
++      return { o:'', n, u:m[1].trim(), h:m[2], d:m[3] || '' };
++    }
++    function fields(input, o){
++      o = o || {};
++      let f;
++      if (input && typeof input === 'object'){          // { n, u, h, d } — nikoli ne razstavljamo objekta kot besedila
++        f = { o:input.o || input.obcina || '', n:input.n || input.naselje || '', u:input.u || input.ulica || '',
++              h:(input.h != null ? input.h : (input.hs != null ? input.hs : '')), d:input.d || input.dodatek || '' };
++      } else {
++        let a = null;
++        try { if (typeof parse === 'function') a = parse(String(input || '')); } catch(e){ a = null; }
++        if (a && typeof a === 'object' && (a.n || a.naselje || a.u || a.ulica)){
++          f = { o:a.o || a.obcina || '', n:a.n || a.naselje || '', u:a.u || a.ulica || '',
++                h:(a.h != null ? a.h : (a.hs != null ? a.hs : '')), d:a.d || a.dodatek || '' };
++          if (!f.n || !(+f.h)){ const s = split(String(input || '')); if (!f.n) f.n = s.n; if (!f.u) f.u = s.u; if (!(+f.h)) f.h = s.h; if (!f.d) f.d = s.d; }
++        } else f = split(String(input || ''));
++      }
++      if (!f.n && o.naselje) f.n = String(o.naselje);
++      if (!f.o && o.obcina) f.o = String(o.obcina);
++      if (f.u && f.n && nk(f.u) === nk(f.n)) f.u = '';    // vas brez ulic: »Kapele 9« = naselje Kapele, hišna 9 (v registru je ulica prazna)
++      let h = f.h, d = String(f.d || '');
++      const mh = /^\s*(\d+)\s*[\/\-–]?\s*([A-Za-z]?)\s*$/.exec(String(h == null ? '' : h));   // h:'15a' / '15 a' / '15/a' -> 15 + 'a' (izrecni d ima prednost)
++      if (mh){ h = mh[1]; if (!d) d = mh[2]; }
++      return { o:String(f.o || '').trim(), n:String(f.n || '').trim(), u:String(f.u || '').trim(), h,
++               d:d.replace(/[^A-Za-z]/g, '').trim() };   // "8/a" -> "a"
++    }
++
++    /* ---- CQL (enako, kot ga uporablja uradni iskalnik) ---- */
++    function cql(f){
++      const p = [];
++      if (f.o) p.push("OBCINA_NAZIV='" + esc(f.o) + "'");
++      if (f.n) p.push("NASELJE_NAZIV='" + esc(f.n) + "'");
++      if (f.u) p.push("ULICA_NAZIV='" + esc(f.u) + "'");
++      p.push('HS_STEVILKA=' + (+f.h));
++      if (f.d) p.push("HS_DODATEK='" + esc(f.d) + "'");
++      return p.join(' AND ');
++    }
++
++    /* ---- izbira prave vrstice: ulica + točno ta dodatek (8 ni 8a) ---- */
++    const SUF = /\b(ulica|cesta|trg|pot|nabrezje|drevored|prehod|obala|naselje)\b/g;
++    function streetEq(a, b){                            // "Kajuhova 8" = "Kajuhova ulica 8"
++      const x = nk(a || ''), y = nk(b || '');
++      if (!x || !y) return x === y;
++      if (x === y) return true;
++      const sx = x.replace(SUF, '').replace(/\s+/g, ' ').trim(), sy = y.replace(SUF, '').replace(/\s+/g, ' ').trim();
++      return !!sx && !!sy && sx === sy;
++    }
++    function pick(list, f, loose){
++      const ud = String(f.d || '').toLowerCase();
++      const un = nk(f.u || '');
++      for (const x of list){
++        const pr = (x && x.properties) || x || {};
++        if (loose){ if (!pr.ULICA_NAZIV || !streetEq(pr.ULICA_NAZIV, f.u)) continue; }
++        else if (nk(pr.ULICA_NAZIV || '') !== un) continue;
++        if (String(pr.HS_DODATEK || '').toLowerCase() !== ud) continue;
++        if (+pr.HS_STEVILKA !== +f.h) continue;
++        const e = +pr.E, nn = +pr.N;
++        if (!isFinite(e) || !isFinite(nn)) continue;
++        let ll = null;
++        try { ll = d96ToWgs84(e, nn); } catch(err){ ll = null; }
++        if (!ll || !okPt(ll.lat, ll.lon)) continue;
++        const lab = (pr.ULICA_NAZIV ? pr.ULICA_NAZIV + ' ' : '') + pr.HS_STEVILKA + (pr.HS_DODATEK || '') + ', ' + (pr.NASELJE_NAZIV || f.n);
++        return { lat:+ll.lat.toFixed(6), lon:+ll.lon.toFixed(6), label:lab, eid:String(pr.EID_NASLOV || ''),
++                 obcina:String(pr.OBCINA_NAZIV || f.o || ''), prec:'hisna', src:'gurs', at:new Date().toISOString() };
++      }
++      return null;
++    }
++
++    /* ---- glavni vstop: GURS.remote('Kajuhova 8, Brežice') ali GURS.remote({n,u,h}) ---- */
++    async function lookup(input, o){
++      o = o || {};
++      if (R.on === false) return null;
++      const f = fields(input, o);
++      if (!f.n || !(+f.h)) return null;                    // brez naselja ali hišne številke ne ugibamo
++      const k = key(f);
++      const hit = await dbGet(k);
++      const ok = !!hit && isFinite(hit.lat) && isFinite(hit.lon);
++      const age = ok ? (Date.now() - Date.parse(hit.at || 0)) : Infinity;
++      if (ok && o.recheck !== true && age < TTL){ R.hits++; return Object.assign({}, hit, { cached:true }); }
++      const got = await query(f);
++      if (got){ dbPut(k, got); return got; }
++      if (ok){ R.hits++; return Object.assign({}, hit, { cached:true, stale:true }); }   // staro je boljše kot nič
++      return null;
++    }
++
++    /* ---- ena ali dve poizvedbi: točna ulica, nato ohlapna ("Kajuhova" = "Kajuhova ulica") ---- */
++    async function query(f){
++      const list = await feats(f);
++      const got = list ? pick(list, f, false) : null;
++      if (got) return got;
++      if (!f.u) return null;
++      const l2 = await feats(Object.assign({}, f, { u:'' }));     // ista številka, ista hišna, brez ulice
++      return l2 ? pick(l2, f, true) : null;
++    }
++    async function feats(f){
++      if (typeof fetch !== 'function') return null;
++      const url = API + '?filter=' + encodeURIComponent(cql(f)) + '&limit=10&f=application/json';
++      R.calls++;
++      let ac = null, to = 0;
++      try {
++        ac = (typeof AbortController === 'function') ? new AbortController() : null;
++        if (ac) to = setTimeout(() => { try { ac.abort(); } catch(e){} }, TMO);
++        const res = await fetch(url, { method:'GET', mode:'cors', credentials:'omit', cache:'no-store',
++          referrerPolicy:'no-referrer', signal: ac ? ac.signal : undefined });
++        if (!res.ok) throw new Error('HTTP ' + res.status);
++        const j = await res.json();
++        R.lastOk = Date.now();
++        return (j && j.features) || [];
++      } catch(e){ R.errors++; return null; }
++      finally { if (to) clearTimeout(to); }
++    }
++
++    function forget(){ try { mem.clear(); } catch(e){} }
++    function info(){
++      return { on:R.on, calls:R.calls, hits:R.hits, errors:R.errors, lastOk:R.lastOk,
++               cached:mem.size, api:API };
++    }
++    return { lookup, info, forget, key, cql, pick, fields, R };
++  })();
++
++  Object.assign(R, { init, remote:LIVE.lookup, live:LIVE, importText, parse:parse_, parseAddr:parse, lookup, suggest, clear, forgetMemo:() => memo.clear(), exportJson, info, count, pack, unpack, label, setStore, setData, obcList, nk, DEF_OBC, SRC, MAXBYTES, okPt });
+   return R;
+ })();
+ 
+diff -ruN a/source/build-prod.py b/source/build-prod.py
+--- a/source/build-prod.py	2026-12-03 08:49:30.974097551 +0000
++++ b/source/build-prod.py	2026-12-03 08:49:30.977844301 +0000
+@@ -28,7 +28,7 @@
+     "img-src 'self' data: blob: https://tile.openstreetmap.org",
+     "font-src 'self'",
+     # povezave: Firebase + strežnik za cestno usmerjanje (OSRM; samo koordinate) + iskanje naslovov (Nominatim; samo besedilo naslova) + Addrova (GURS; samo besedilo naslova, samo s ključem). Če jih zamenjaš (config.js → routing / geocode / addrova), dodaj izvor sem.
+-    "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://router.project-osrm.org https://routing.openstreetmap.de https://nominatim.openstreetmap.org https://api.addrova.com",
++    "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://router.project-osrm.org https://routing.openstreetmap.de https://nominatim.openstreetmap.org https://api.addrova.com https://ipi.eprostor.gov.si",
+     "manifest-src 'self'", "worker-src 'self'", "frame-src 'self'",   # izoliran okvir za OCR (ocr/ocr.html) ima svoj, ločen CSP
+    
+     "base-uri 'none'", "form-action 'self'", "object-src 'none'"])
+diff -ruN a/source/dist/app.js b/source/dist/app.js
+--- a/source/dist/app.js	2026-12-03 08:49:30.973222467 +0000
++++ b/source/dist/app.js	2026-12-03 08:49:30.977225473 +0000
+@@ -999,7 +999,7 @@
+   const patientHit = k => { const ps = (typeof S !== 'undefined' && S && S.patients) || []; for (const p of ps) if (p.gc && p.gc.k === k && p.addr && key(p.addr) === k && isFinite(p.gc.lat) && isFinite(p.gc.lon)) return p.gc; return null; };
+   function remember(k, res){
+     mem.set(k, res);
+-    if (res.src !== 'osm' && res.src !== 'addrova') return;
++    if (res.src !== 'osm' && res.src !== 'addrova' && res.src !== 'gurs') return;
+     let any = false;
+     for (const p of ((typeof S !== 'undefined' && S && S.patients) || [])) if (p.addr && key(p.addr) === k){ p.gc = { k, lat:+res.lat.toFixed(6), lon:+res.lon.toFixed(6), prec:res.prec, src:res.src, at:new Date().toISOString() }; any = true; }
+     if (any && typeof save === 'function') save();
+@@ -1093,6 +1093,22 @@
+   const placeQ = an => { const cen = an.cen; let q = an.t; const town = String((cen && cen.label) || '').split(' - ')[0]; if (cen && town && !norm(q).includes(norm(town))) q += ', ' + town; return q; };
+   const isHr = an => HR_TOWN.test(an.t) || (an.g && an.g.kind === 'mesto' && HR_TOWN.test(an.g.label || ''));
+   const nomUp = () => nomOn() && Date.now() >= coolUntil;
++  /* v2_14: register naslovov GURS prek spleta — za naslove, ki jih uvožena
++     datoteka ne vsebuje. Točna hišna številka, brez ključa; zadetek se shrani
++     za vedno (glej GURS.live). Nikoli ne ugiba: če hišne številke ni, vrne null
++     in nadaljuje po starem (Addrova, Nominatim, središče naselja z opozorilom). */
++  async function viaGurs(an){
++    if (typeof GURS === 'undefined' || typeof GURS.remote !== 'function') return null;
++    if (!an || an.mode !== 'search') return null;               // 'import', 'poi', 'settlement' ne potrebujejo poizvedbe
++    if (isHr(an)) return null;                                  // naslov zunaj Slovenije: brez poizvedbe (zahteva 7)
++    const cen = an.cen && isFinite(+an.cen.lat) && isFinite(+an.cen.lon) ? an.cen : null;
++    try {
++      const r = await GURS.remote(an.t, { naselje: (an.g && an.g.kind === 'naselje' ? an.g.label : '') });
++      if (!r || !isFinite(r.lat) || !isFinite(r.lon)) return null;
++      if (cen && dkm(r.lat, r.lon, cen.lat, cen.lon) > (cen.kind === 'mesto' ? 16 : 9)) return null;   // zadetek v drugem kraju: ne zaupaj
++      return { lat:r.lat, lon:r.lon, prec:'hisna', src:'gurs', disp:'GURS: ' + (r.label || '') };
++    } catch(e){ return null; }
++  }
+   /* v2_13: Addrova (GURS) pred Nominatimom. Napaka Addrova ni usodna, če je na voljo drug vir. */
+   async function viaAddrova(an){
+     if (!addrovaUp() || isHr(an)) return null;
+@@ -1102,6 +1118,8 @@
+   }
+   const done = (k, res) => { R.lastOk = Date.now(); setStatus('ok'); remember(k, res); return res; };
+   async function lookup(an, k){
++    const gh = await viaGurs(an);
++    if (gh && exactPrec(gh.prec)) return done(k, gh);
+     const ah = await viaAddrova(an);
+     if (ah && exactPrec(ah.prec)) return done(k, ah);
+     if (!nomUp()){ if (ah) return done(k, ah); throw Object.assign(new Error('Iskanje naslovov počiva (omejitev strežnika).'), { code:'limit' }); }
+@@ -8237,7 +8255,198 @@
+   const setData = (sh, lo) => { shared = sh || []; local = lo || []; build(); R.loaded = true; };
+ 
+   if (typeof GURS_HOOK !== 'undefined'){ GURS_HOOK.lookup = lookup; GURS_HOOK.suggest = suggest; GURS_HOOK.count = count; }
+-  Object.assign(R, { init, importText, parse:parse_, parseAddr:parse, lookup, suggest, clear, forgetMemo:() => memo.clear(), exportJson, info, count, pack, unpack, label, setStore, setData, obcList, nk, DEF_OBC, SRC, MAXBYTES, okPt });
++  /* ---------- Register naslovov prek spleta (GURS OGC API) ----------
++     Zakaj: celotne Slovenije (1.103.845 naslovov) ni mogoče imeti v napravi.
++     Poizvedba vrne točno hišno številko (E, N v D96/TM) in EID_NASLOV.
++     Vsak zadetek se shrani v IndexedDB -> isti naslov drugič dela brez povezave.
++     Brez ključa, brez računa, brez piškotkov. */
++  const LIVE = (() => {
++    const API = 'https://ipi.eprostor.gov.si/wfs-si-gurs-rn/ogc/features/collections/SI.GURS.RN:REGISTER_NASLOVOV/items';
++    const DBN = 'kp.gurslive', ST = 'addr', KEEP = 25000, TMO = 5000;
++    const TTL = 365 * 864e5;            // zadetek velja leto dni, nato se tiho osveži (ulice se preštevilčijo)
++    const mem = new Map();
++    let db = null, openPr = null, writes = 0;
++    const R = { on:true, calls:0, hits:0, errors:0, lastOk:0 };
++
++    /* ---- shramba (IndexedDB; če ni na voljo, samo pomnilnik te seje) ---- */
++    function open(){
++      if (db) return Promise.resolve(db);
++      if (openPr) return openPr;
++      openPr = new Promise(res => {
++        let done = false; const fin = v => { if (!done){ done = true; db = v; res(v); } };
++        try {
++          if (typeof indexedDB === 'undefined') return fin(null);
++          const rq = indexedDB.open(DBN, 1);
++          rq.onupgradeneeded = () => { try { rq.result.createObjectStore(ST); } catch(e){} };
++          rq.onsuccess = () => fin(rq.result);
++          rq.onerror = () => fin(null);
++          rq.onblocked = () => fin(null);
++          setTimeout(() => fin(db || null), 1500);
++        } catch(e){ fin(null); }
++      });
++      return openPr;
++    }
++    async function dbGet(k){
++      if (mem.has(k)) return mem.get(k);
++      const d = await open(); if (!d) return null;
++      return new Promise(res => {
++        try {
++          const r = d.transaction(ST, 'readonly').objectStore(ST).get(k);
++          r.onsuccess = () => res(r.result || null);
++          r.onerror = () => res(null);
++        } catch(e){ res(null); }
++      });
++    }
++    async function dbPut(k, v){
++      mem.set(k, v);
++      const d = await open(); if (!d) return;
++      try {
++        const s = d.transaction(ST, 'readwrite').objectStore(ST);
++        s.put(v, k);
++        if (++writes % 200 === 0){                       // mehka meja: najstarejši se brišejo
++          let i = 0;
++          try {
++            const c = s.openCursor();
++            c.onsuccess = () => { const x = c.result; if (!x) return; if (++i > KEEP) x.delete(); x.continue(); };
++          } catch(e){}
++        }
++      } catch(e){}
++    }
++
++    /* ---- naslov -> polja ---- */
++    const esc = v => String(v == null ? '' : v).replace(/'/g, "''");
++    const key = f => [nk(f.o || ''), nk(f.n || ''), nk(f.u || ''), String(+f.h), String(f.d || '').toLowerCase()].join('|');
++
++    function split(t){
++      const parts = String(t || '').split(',').map(x => x.trim()).filter(Boolean);
++      let n = '', rest = parts[0] || String(t || '');
++      if (parts.length > 1){
++        n = String(parts[parts.length - 1]).replace(/^\d{4}\s+/, '');
++        rest = parts.slice(0, -1).join(' ');
++      }
++      const m = /^(.*?)[\s,]+(\d+)\s*[\/\-–]?\s*([A-Za-z]?)$/.exec(rest.trim());   // 12a, 12 a, 12/a, 12-a
++      if (!m) return { o:'', n:n || rest.trim(), u:'', h:'', d:'' };
++      return { o:'', n, u:m[1].trim(), h:m[2], d:m[3] || '' };
++    }
++    function fields(input, o){
++      o = o || {};
++      let f;
++      if (input && typeof input === 'object'){          // { n, u, h, d } — nikoli ne razstavljamo objekta kot besedila
++        f = { o:input.o || input.obcina || '', n:input.n || input.naselje || '', u:input.u || input.ulica || '',
++              h:(input.h != null ? input.h : (input.hs != null ? input.hs : '')), d:input.d || input.dodatek || '' };
++      } else {
++        let a = null;
++        try { if (typeof parse === 'function') a = parse(String(input || '')); } catch(e){ a = null; }
++        if (a && typeof a === 'object' && (a.n || a.naselje || a.u || a.ulica)){
++          f = { o:a.o || a.obcina || '', n:a.n || a.naselje || '', u:a.u || a.ulica || '',
++                h:(a.h != null ? a.h : (a.hs != null ? a.hs : '')), d:a.d || a.dodatek || '' };
++          if (!f.n || !(+f.h)){ const s = split(String(input || '')); if (!f.n) f.n = s.n; if (!f.u) f.u = s.u; if (!(+f.h)) f.h = s.h; if (!f.d) f.d = s.d; }
++        } else f = split(String(input || ''));
++      }
++      if (!f.n && o.naselje) f.n = String(o.naselje);
++      if (!f.o && o.obcina) f.o = String(o.obcina);
++      if (f.u && f.n && nk(f.u) === nk(f.n)) f.u = '';    // vas brez ulic: »Kapele 9« = naselje Kapele, hišna 9 (v registru je ulica prazna)
++      let h = f.h, d = String(f.d || '');
++      const mh = /^\s*(\d+)\s*[\/\-–]?\s*([A-Za-z]?)\s*$/.exec(String(h == null ? '' : h));   // h:'15a' / '15 a' / '15/a' -> 15 + 'a' (izrecni d ima prednost)
++      if (mh){ h = mh[1]; if (!d) d = mh[2]; }
++      return { o:String(f.o || '').trim(), n:String(f.n || '').trim(), u:String(f.u || '').trim(), h,
++               d:d.replace(/[^A-Za-z]/g, '').trim() };   // "8/a" -> "a"
++    }
++
++    /* ---- CQL (enako, kot ga uporablja uradni iskalnik) ---- */
++    function cql(f){
++      const p = [];
++      if (f.o) p.push("OBCINA_NAZIV='" + esc(f.o) + "'");
++      if (f.n) p.push("NASELJE_NAZIV='" + esc(f.n) + "'");
++      if (f.u) p.push("ULICA_NAZIV='" + esc(f.u) + "'");
++      p.push('HS_STEVILKA=' + (+f.h));
++      if (f.d) p.push("HS_DODATEK='" + esc(f.d) + "'");
++      return p.join(' AND ');
++    }
++
++    /* ---- izbira prave vrstice: ulica + točno ta dodatek (8 ni 8a) ---- */
++    const SUF = /\b(ulica|cesta|trg|pot|nabrezje|drevored|prehod|obala|naselje)\b/g;
++    function streetEq(a, b){                            // "Kajuhova 8" = "Kajuhova ulica 8"
++      const x = nk(a || ''), y = nk(b || '');
++      if (!x || !y) return x === y;
++      if (x === y) return true;
++      const sx = x.replace(SUF, '').replace(/\s+/g, ' ').trim(), sy = y.replace(SUF, '').replace(/\s+/g, ' ').trim();
++      return !!sx && !!sy && sx === sy;
++    }
++    function pick(list, f, loose){
++      const ud = String(f.d || '').toLowerCase();
++      const un = nk(f.u || '');
++      for (const x of list){
++        const pr = (x && x.properties) || x || {};
++        if (loose){ if (!pr.ULICA_NAZIV || !streetEq(pr.ULICA_NAZIV, f.u)) continue; }
++        else if (nk(pr.ULICA_NAZIV || '') !== un) continue;
++        if (String(pr.HS_DODATEK || '').toLowerCase() !== ud) continue;
++        if (+pr.HS_STEVILKA !== +f.h) continue;
++        const e = +pr.E, nn = +pr.N;
++        if (!isFinite(e) || !isFinite(nn)) continue;
++        let ll = null;
++        try { ll = d96ToWgs84(e, nn); } catch(err){ ll = null; }
++        if (!ll || !okPt(ll.lat, ll.lon)) continue;
++        const lab = (pr.ULICA_NAZIV ? pr.ULICA_NAZIV + ' ' : '') + pr.HS_STEVILKA + (pr.HS_DODATEK || '') + ', ' + (pr.NASELJE_NAZIV || f.n);
++        return { lat:+ll.lat.toFixed(6), lon:+ll.lon.toFixed(6), label:lab, eid:String(pr.EID_NASLOV || ''),
++                 obcina:String(pr.OBCINA_NAZIV || f.o || ''), prec:'hisna', src:'gurs', at:new Date().toISOString() };
++      }
++      return null;
++    }
++
++    /* ---- glavni vstop: GURS.remote('Kajuhova 8, Brežice') ali GURS.remote({n,u,h}) ---- */
++    async function lookup(input, o){
++      o = o || {};
++      if (R.on === false) return null;
++      const f = fields(input, o);
++      if (!f.n || !(+f.h)) return null;                    // brez naselja ali hišne številke ne ugibamo
++      const k = key(f);
++      const hit = await dbGet(k);
++      const ok = !!hit && isFinite(hit.lat) && isFinite(hit.lon);
++      const age = ok ? (Date.now() - Date.parse(hit.at || 0)) : Infinity;
++      if (ok && o.recheck !== true && age < TTL){ R.hits++; return Object.assign({}, hit, { cached:true }); }
++      const got = await query(f);
++      if (got){ dbPut(k, got); return got; }
++      if (ok){ R.hits++; return Object.assign({}, hit, { cached:true, stale:true }); }   // staro je boljše kot nič
++      return null;
++    }
++
++    /* ---- ena ali dve poizvedbi: točna ulica, nato ohlapna ("Kajuhova" = "Kajuhova ulica") ---- */
++    async function query(f){
++      const list = await feats(f);
++      const got = list ? pick(list, f, false) : null;
++      if (got) return got;
++      if (!f.u) return null;
++      const l2 = await feats(Object.assign({}, f, { u:'' }));     // ista številka, ista hišna, brez ulice
++      return l2 ? pick(l2, f, true) : null;
++    }
++    async function feats(f){
++      if (typeof fetch !== 'function') return null;
++      const url = API + '?filter=' + encodeURIComponent(cql(f)) + '&limit=10&f=application/json';
++      R.calls++;
++      let ac = null, to = 0;
++      try {
++        ac = (typeof AbortController === 'function') ? new AbortController() : null;
++        if (ac) to = setTimeout(() => { try { ac.abort(); } catch(e){} }, TMO);
++        const res = await fetch(url, { method:'GET', mode:'cors', credentials:'omit', cache:'no-store',
++          referrerPolicy:'no-referrer', signal: ac ? ac.signal : undefined });
++        if (!res.ok) throw new Error('HTTP ' + res.status);
++        const j = await res.json();
++        R.lastOk = Date.now();
++        return (j && j.features) || [];
++      } catch(e){ R.errors++; return null; }
++      finally { if (to) clearTimeout(to); }
++    }
++
++    function forget(){ try { mem.clear(); } catch(e){} }
++    function info(){
++      return { on:R.on, calls:R.calls, hits:R.hits, errors:R.errors, lastOk:R.lastOk,
++               cached:mem.size, api:API };
++    }
++    return { lookup, info, forget, key, cql, pick, fields, R };
++  })();
++
++  Object.assign(R, { init, remote:LIVE.lookup, live:LIVE, importText, parse:parse_, parseAddr:parse, lookup, suggest, clear, forgetMemo:() => memo.clear(), exportJson, info, count, pack, unpack, label, setStore, setData, obcList, nk, DEF_OBC, SRC, MAXBYTES, okPt });
+   return R;
+ })();
+ 
+diff -ruN a/source/dist/index.html b/source/dist/index.html
+--- a/source/dist/index.html	2026-12-03 08:49:30.973543413 +0000
++++ b/source/dist/index.html	2026-12-03 08:49:30.977423503 +0000
+@@ -2,7 +2,7 @@
+ <html lang="sl">
+ <head>
+ <meta charset="utf-8">
+-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self'; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://router.project-osrm.org https://routing.openstreetmap.de https://nominatim.openstreetmap.org https://api.addrova.com; manifest-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'">
++<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self'; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://router.project-osrm.org https://routing.openstreetmap.de https://nominatim.openstreetmap.org https://api.addrova.com https://ipi.eprostor.gov.si; manifest-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'">
+ <meta name="referrer" content="no-referrer">
+ <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+ <meta name="robots" content="noindex, nofollow">
+diff -ruN a/source/dist/sw.js b/source/dist/sw.js
+--- a/source/dist/sw.js	2026-12-03 08:49:30.973208465 +0000
++++ b/source/dist/sw.js	2026-12-03 08:49:30.977564672 +0000
+@@ -1,7 +1,7 @@
+ /* Service worker: samo lupina aplikacije (HTML/JS/CSS/ikone). Podatkov o pacientih NE shranjuje –
+    za to skrbi Firestore (šifriran prenos, lokalna kopija v brskalniku, ki se ob odjavi izbriše).
+    Strategija: najprej omrežje (vedno sveža različica), ob izpadu signala predpomnilnik. */
+-const CACHE = 'kp-shell-95b4b2f0ed';
++const CACHE = 'kp-shell-3f696f7800';
+ const SHELL = ['./', 'index.html', 'app.js', 'style.css', 'config.js', 'boot.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+ self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL).catch(() => {})).then(() => self.skipWaiting())); });
+ self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('kp-shell-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
+diff -ruN a/source/predogled.html b/source/predogled.html
+--- a/source/predogled.html	2026-12-03 08:49:30.974431967 +0000
++++ b/source/predogled.html	2026-12-03 08:49:30.978239346 +0000
+@@ -1845,7 +1845,7 @@
+   const patientHit = k => { const ps = (typeof S !== 'undefined' && S && S.patients) || []; for (const p of ps) if (p.gc && p.gc.k === k && p.addr && key(p.addr) === k && isFinite(p.gc.lat) && isFinite(p.gc.lon)) return p.gc; return null; };
+   function remember(k, res){
+     mem.set(k, res);
+-    if (res.src !== 'osm' && res.src !== 'addrova') return;
++    if (res.src !== 'osm' && res.src !== 'addrova' && res.src !== 'gurs') return;
+     let any = false;
+     for (const p of ((typeof S !== 'undefined' && S && S.patients) || [])) if (p.addr && key(p.addr) === k){ p.gc = { k, lat:+res.lat.toFixed(6), lon:+res.lon.toFixed(6), prec:res.prec, src:res.src, at:new Date().toISOString() }; any = true; }
+     if (any && typeof save === 'function') save();
+@@ -1939,6 +1939,22 @@
+   const placeQ = an => { const cen = an.cen; let q = an.t; const town = String((cen && cen.label) || '').split(' - ')[0]; if (cen && town && !norm(q).includes(norm(town))) q += ', ' + town; return q; };
+   const isHr = an => HR_TOWN.test(an.t) || (an.g && an.g.kind === 'mesto' && HR_TOWN.test(an.g.label || ''));
+   const nomUp = () => nomOn() && Date.now() >= coolUntil;
++  /* v2_14: register naslovov GURS prek spleta — za naslove, ki jih uvožena
++     datoteka ne vsebuje. Točna hišna številka, brez ključa; zadetek se shrani
++     za vedno (glej GURS.live). Nikoli ne ugiba: če hišne številke ni, vrne null
++     in nadaljuje po starem (Addrova, Nominatim, središče naselja z opozorilom). */
++  async function viaGurs(an){
++    if (typeof GURS === 'undefined' || typeof GURS.remote !== 'function') return null;
++    if (!an || an.mode !== 'search') return null;               // 'import', 'poi', 'settlement' ne potrebujejo poizvedbe
++    if (isHr(an)) return null;                                  // naslov zunaj Slovenije: brez poizvedbe (zahteva 7)
++    const cen = an.cen && isFinite(+an.cen.lat) && isFinite(+an.cen.lon) ? an.cen : null;
++    try {
++      const r = await GURS.remote(an.t, { naselje: (an.g && an.g.kind === 'naselje' ? an.g.label : '') });
++      if (!r || !isFinite(r.lat) || !isFinite(r.lon)) return null;
++      if (cen && dkm(r.lat, r.lon, cen.lat, cen.lon) > (cen.kind === 'mesto' ? 16 : 9)) return null;   // zadetek v drugem kraju: ne zaupaj
++      return { lat:r.lat, lon:r.lon, prec:'hisna', src:'gurs', disp:'GURS: ' + (r.label || '') };
++    } catch(e){ return null; }
++  }
+   /* v2_13: Addrova (GURS) pred Nominatimom. Napaka Addrova ni usodna, če je na voljo drug vir. */
+   async function viaAddrova(an){
+     if (!addrovaUp() || isHr(an)) return null;
+@@ -1948,6 +1964,8 @@
+   }
+   const done = (k, res) => { R.lastOk = Date.now(); setStatus('ok'); remember(k, res); return res; };
+   async function lookup(an, k){
++    const gh = await viaGurs(an);
++    if (gh && exactPrec(gh.prec)) return done(k, gh);
+     const ah = await viaAddrova(an);
+     if (ah && exactPrec(ah.prec)) return done(k, ah);
+     if (!nomUp()){ if (ah) return done(k, ah); throw Object.assign(new Error('Iskanje naslovov počiva (omejitev strežnika).'), { code:'limit' }); }
+@@ -9065,7 +9083,198 @@
+   const setData = (sh, lo) => { shared = sh || []; local = lo || []; build(); R.loaded = true; };
+ 
+   if (typeof GURS_HOOK !== 'undefined'){ GURS_HOOK.lookup = lookup; GURS_HOOK.suggest = suggest; GURS_HOOK.count = count; }
+-  Object.assign(R, { init, importText, parse:parse_, parseAddr:parse, lookup, suggest, clear, forgetMemo:() => memo.clear(), exportJson, info, count, pack, unpack, label, setStore, setData, obcList, nk, DEF_OBC, SRC, MAXBYTES, okPt });
++  /* ---------- Register naslovov prek spleta (GURS OGC API) ----------
++     Zakaj: celotne Slovenije (1.103.845 naslovov) ni mogoče imeti v napravi.
++     Poizvedba vrne točno hišno številko (E, N v D96/TM) in EID_NASLOV.
++     Vsak zadetek se shrani v IndexedDB -> isti naslov drugič dela brez povezave.
++     Brez ključa, brez računa, brez piškotkov. */
++  const LIVE = (() => {
++    const API = 'https://ipi.eprostor.gov.si/wfs-si-gurs-rn/ogc/features/collections/SI.GURS.RN:REGISTER_NASLOVOV/items';
++    const DBN = 'kp.gurslive', ST = 'addr', KEEP = 25000, TMO = 5000;
++    const TTL = 365 * 864e5;            // zadetek velja leto dni, nato se tiho osveži (ulice se preštevilčijo)
++    const mem = new Map();
++    let db = null, openPr = null, writes = 0;
++    const R = { on:true, calls:0, hits:0, errors:0, lastOk:0 };
++
++    /* ---- shramba (IndexedDB; če ni na voljo, samo pomnilnik te seje) ---- */
++    function open(){
++      if (db) return Promise.resolve(db);
++      if (openPr) return openPr;
++      openPr = new Promise(res => {
++        let done = false; const fin = v => { if (!done){ done = true; db = v; res(v); } };
++        try {
++          if (typeof indexedDB === 'undefined') return fin(null);
++          const rq = indexedDB.open(DBN, 1);
++          rq.onupgradeneeded = () => { try { rq.result.createObjectStore(ST); } catch(e){} };
++          rq.onsuccess = () => fin(rq.result);
++          rq.onerror = () => fin(null);
++          rq.onblocked = () => fin(null);
++          setTimeout(() => fin(db || null), 1500);
++        } catch(e){ fin(null); }
++      });
++      return openPr;
++    }
++    async function dbGet(k){
++      if (mem.has(k)) return mem.get(k);
++      const d = await open(); if (!d) return null;
++      return new Promise(res => {
++        try {
++          const r = d.transaction(ST, 'readonly').objectStore(ST).get(k);
++          r.onsuccess = () => res(r.result || null);
++          r.onerror = () => res(null);
++        } catch(e){ res(null); }
++      });
++    }
++    async function dbPut(k, v){
++      mem.set(k, v);
++      const d = await open(); if (!d) return;
++      try {
++        const s = d.transaction(ST, 'readwrite').objectStore(ST);
++        s.put(v, k);
++        if (++writes % 200 === 0){                       // mehka meja: najstarejši se brišejo
++          let i = 0;
++          try {
++            const c = s.openCursor();
++            c.onsuccess = () => { const x = c.result; if (!x) return; if (++i > KEEP) x.delete(); x.continue(); };
++          } catch(e){}
++        }
++      } catch(e){}
++    }
++
++    /* ---- naslov -> polja ---- */
++    const esc = v => String(v == null ? '' : v).replace(/'/g, "''");
++    const key = f => [nk(f.o || ''), nk(f.n || ''), nk(f.u || ''), String(+f.h), String(f.d || '').toLowerCase()].join('|');
++
++    function split(t){
++      const parts = String(t || '').split(',').map(x => x.trim()).filter(Boolean);
++      let n = '', rest = parts[0] || String(t || '');
++      if (parts.length > 1){
++        n = String(parts[parts.length - 1]).replace(/^\d{4}\s+/, '');
++        rest = parts.slice(0, -1).join(' ');
++      }
++      const m = /^(.*?)[\s,]+(\d+)\s*[\/\-–]?\s*([A-Za-z]?)$/.exec(rest.trim());   // 12a, 12 a, 12/a, 12-a
++      if (!m) return { o:'', n:n || rest.trim(), u:'', h:'', d:'' };
++      return { o:'', n, u:m[1].trim(), h:m[2], d:m[3] || '' };
++    }
++    function fields(input, o){
++      o = o || {};
++      let f;
++      if (input && typeof input === 'object'){          // { n, u, h, d } — nikoli ne razstavljamo objekta kot besedila
++        f = { o:input.o || input.obcina || '', n:input.n || input.naselje || '', u:input.u || input.ulica || '',
++              h:(input.h != null ? input.h : (input.hs != null ? input.hs : '')), d:input.d || input.dodatek || '' };
++      } else {
++        let a = null;
++        try { if (typeof parse === 'function') a = parse(String(input || '')); } catch(e){ a = null; }
++        if (a && typeof a === 'object' && (a.n || a.naselje || a.u || a.ulica)){
++          f = { o:a.o || a.obcina || '', n:a.n || a.naselje || '', u:a.u || a.ulica || '',
++                h:(a.h != null ? a.h : (a.hs != null ? a.hs : '')), d:a.d || a.dodatek || '' };
++          if (!f.n || !(+f.h)){ const s = split(String(input || '')); if (!f.n) f.n = s.n; if (!f.u) f.u = s.u; if (!(+f.h)) f.h = s.h; if (!f.d) f.d = s.d; }
++        } else f = split(String(input || ''));
++      }
++      if (!f.n && o.naselje) f.n = String(o.naselje);
++      if (!f.o && o.obcina) f.o = String(o.obcina);
++      if (f.u && f.n && nk(f.u) === nk(f.n)) f.u = '';    // vas brez ulic: »Kapele 9« = naselje Kapele, hišna 9 (v registru je ulica prazna)
++      let h = f.h, d = String(f.d || '');
++      const mh = /^\s*(\d+)\s*[\/\-–]?\s*([A-Za-z]?)\s*$/.exec(String(h == null ? '' : h));   // h:'15a' / '15 a' / '15/a' -> 15 + 'a' (izrecni d ima prednost)
++      if (mh){ h = mh[1]; if (!d) d = mh[2]; }
++      return { o:String(f.o || '').trim(), n:String(f.n || '').trim(), u:String(f.u || '').trim(), h,
++               d:d.replace(/[^A-Za-z]/g, '').trim() };   // "8/a" -> "a"
++    }
++
++    /* ---- CQL (enako, kot ga uporablja uradni iskalnik) ---- */
++    function cql(f){
++      const p = [];
++      if (f.o) p.push("OBCINA_NAZIV='" + esc(f.o) + "'");
++      if (f.n) p.push("NASELJE_NAZIV='" + esc(f.n) + "'");
++      if (f.u) p.push("ULICA_NAZIV='" + esc(f.u) + "'");
++      p.push('HS_STEVILKA=' + (+f.h));
++      if (f.d) p.push("HS_DODATEK='" + esc(f.d) + "'");
++      return p.join(' AND ');
++    }
++
++    /* ---- izbira prave vrstice: ulica + točno ta dodatek (8 ni 8a) ---- */
++    const SUF = /\b(ulica|cesta|trg|pot|nabrezje|drevored|prehod|obala|naselje)\b/g;
++    function streetEq(a, b){                            // "Kajuhova 8" = "Kajuhova ulica 8"
++      const x = nk(a || ''), y = nk(b || '');
++      if (!x || !y) return x === y;
++      if (x === y) return true;
++      const sx = x.replace(SUF, '').replace(/\s+/g, ' ').trim(), sy = y.replace(SUF, '').replace(/\s+/g, ' ').trim();
++      return !!sx && !!sy && sx === sy;
++    }
++    function pick(list, f, loose){
++      const ud = String(f.d || '').toLowerCase();
++      const un = nk(f.u || '');
++      for (const x of list){
++        const pr = (x && x.properties) || x || {};
++        if (loose){ if (!pr.ULICA_NAZIV || !streetEq(pr.ULICA_NAZIV, f.u)) continue; }
++        else if (nk(pr.ULICA_NAZIV || '') !== un) continue;
++        if (String(pr.HS_DODATEK || '').toLowerCase() !== ud) continue;
++        if (+pr.HS_STEVILKA !== +f.h) continue;
++        const e = +pr.E, nn = +pr.N;
++        if (!isFinite(e) || !isFinite(nn)) continue;
++        let ll = null;
++        try { ll = d96ToWgs84(e, nn); } catch(err){ ll = null; }
++        if (!ll || !okPt(ll.lat, ll.lon)) continue;
++        const lab = (pr.ULICA_NAZIV ? pr.ULICA_NAZIV + ' ' : '') + pr.HS_STEVILKA + (pr.HS_DODATEK || '') + ', ' + (pr.NASELJE_NAZIV || f.n);
++        return { lat:+ll.lat.toFixed(6), lon:+ll.lon.toFixed(6), label:lab, eid:String(pr.EID_NASLOV || ''),
++                 obcina:String(pr.OBCINA_NAZIV || f.o || ''), prec:'hisna', src:'gurs', at:new Date().toISOString() };
++      }
++      return null;
++    }
++
++    /* ---- glavni vstop: GURS.remote('Kajuhova 8, Brežice') ali GURS.remote({n,u,h}) ---- */
++    async function lookup(input, o){
++      o = o || {};
++      if (R.on === false) return null;
++      const f = fields(input, o);
++      if (!f.n || !(+f.h)) return null;                    // brez naselja ali hišne številke ne ugibamo
++      const k = key(f);
++      const hit = await dbGet(k);
++      const ok = !!hit && isFinite(hit.lat) && isFinite(hit.lon);
++      const age = ok ? (Date.now() - Date.parse(hit.at || 0)) : Infinity;
++      if (ok && o.recheck !== true && age < TTL){ R.hits++; return Object.assign({}, hit, { cached:true }); }
++      const got = await query(f);
++      if (got){ dbPut(k, got); return got; }
++      if (ok){ R.hits++; return Object.assign({}, hit, { cached:true, stale:true }); }   // staro je boljše kot nič
++      return null;
++    }
++
++    /* ---- ena ali dve poizvedbi: točna ulica, nato ohlapna ("Kajuhova" = "Kajuhova ulica") ---- */
++    async function query(f){
++      const list = await feats(f);
++      const got = list ? pick(list, f, false) : null;
++      if (got) return got;
++      if (!f.u) return null;
++      const l2 = await feats(Object.assign({}, f, { u:'' }));     // ista številka, ista hišna, brez ulice
++      return l2 ? pick(l2, f, true) : null;
++    }
++    async function feats(f){
++      if (typeof fetch !== 'function') return null;
++      const url = API + '?filter=' + encodeURIComponent(cql(f)) + '&limit=10&f=application/json';
++      R.calls++;
++      let ac = null, to = 0;
++      try {
++        ac = (typeof AbortController === 'function') ? new AbortController() : null;
++        if (ac) to = setTimeout(() => { try { ac.abort(); } catch(e){} }, TMO);
++        const res = await fetch(url, { method:'GET', mode:'cors', credentials:'omit', cache:'no-store',
++          referrerPolicy:'no-referrer', signal: ac ? ac.signal : undefined });
++        if (!res.ok) throw new Error('HTTP ' + res.status);
++        const j = await res.json();
++        R.lastOk = Date.now();
++        return (j && j.features) || [];
++      } catch(e){ R.errors++; return null; }
++      finally { if (to) clearTimeout(to); }
++    }
++
++    function forget(){ try { mem.clear(); } catch(e){} }
++    function info(){
++      return { on:R.on, calls:R.calls, hits:R.hits, errors:R.errors, lastOk:R.lastOk,
++               cached:mem.size, api:API };
++    }
++    return { lookup, info, forget, key, cql, pick, fields, R };
++  })();
++
++  Object.assign(R, { init, remote:LIVE.lookup, live:LIVE, importText, parse:parse_, parseAddr:parse, lookup, suggest, clear, forgetMemo:() => memo.clear(), exportJson, info, count, pack, unpack, label, setStore, setData, obcList, nk, DEF_OBC, SRC, MAXBYTES, okPt });
+   return R;
+ })();
+ 
+diff -ruN a/source/src/37-geocode.js b/source/src/37-geocode.js
+--- a/source/src/37-geocode.js	2026-12-03 08:49:30.972176028 +0000
++++ b/source/src/37-geocode.js	2026-12-03 08:49:30.976576043 +0000
+@@ -44,7 +44,7 @@
+   const patientHit = k => { const ps = (typeof S !== 'undefined' && S && S.patients) || []; for (const p of ps) if (p.gc && p.gc.k === k && p.addr && key(p.addr) === k && isFinite(p.gc.lat) && isFinite(p.gc.lon)) return p.gc; return null; };
+   function remember(k, res){
+     mem.set(k, res);
+-    if (res.src !== 'osm' && res.src !== 'addrova') return;
++    if (res.src !== 'osm' && res.src !== 'addrova' && res.src !== 'gurs') return;
+     let any = false;
+     for (const p of ((typeof S !== 'undefined' && S && S.patients) || [])) if (p.addr && key(p.addr) === k){ p.gc = { k, lat:+res.lat.toFixed(6), lon:+res.lon.toFixed(6), prec:res.prec, src:res.src, at:new Date().toISOString() }; any = true; }
+     if (any && typeof save === 'function') save();
+@@ -138,6 +138,22 @@
+   const placeQ = an => { const cen = an.cen; let q = an.t; const town = String((cen && cen.label) || '').split(' - ')[0]; if (cen && town && !norm(q).includes(norm(town))) q += ', ' + town; return q; };
+   const isHr = an => HR_TOWN.test(an.t) || (an.g && an.g.kind === 'mesto' && HR_TOWN.test(an.g.label || ''));
+   const nomUp = () => nomOn() && Date.now() >= coolUntil;
++  /* v2_14: register naslovov GURS prek spleta — za naslove, ki jih uvožena
++     datoteka ne vsebuje. Točna hišna številka, brez ključa; zadetek se shrani
++     za vedno (glej GURS.live). Nikoli ne ugiba: če hišne številke ni, vrne null
++     in nadaljuje po starem (Addrova, Nominatim, središče naselja z opozorilom). */
++  async function viaGurs(an){
++    if (typeof GURS === 'undefined' || typeof GURS.remote !== 'function') return null;
++    if (!an || an.mode !== 'search') return null;               // 'import', 'poi', 'settlement' ne potrebujejo poizvedbe
++    if (isHr(an)) return null;                                  // naslov zunaj Slovenije: brez poizvedbe (zahteva 7)
++    const cen = an.cen && isFinite(+an.cen.lat) && isFinite(+an.cen.lon) ? an.cen : null;
++    try {
++      const r = await GURS.remote(an.t, { naselje: (an.g && an.g.kind === 'naselje' ? an.g.label : '') });
++      if (!r || !isFinite(r.lat) || !isFinite(r.lon)) return null;
++      if (cen && dkm(r.lat, r.lon, cen.lat, cen.lon) > (cen.kind === 'mesto' ? 16 : 9)) return null;   // zadetek v drugem kraju: ne zaupaj
++      return { lat:r.lat, lon:r.lon, prec:'hisna', src:'gurs', disp:'GURS: ' + (r.label || '') };
++    } catch(e){ return null; }
++  }
+   /* v2_13: Addrova (GURS) pred Nominatimom. Napaka Addrova ni usodna, če je na voljo drug vir. */
+   async function viaAddrova(an){
+     if (!addrovaUp() || isHr(an)) return null;
+@@ -147,6 +163,8 @@
+   }
+   const done = (k, res) => { R.lastOk = Date.now(); setStatus('ok'); remember(k, res); return res; };
+   async function lookup(an, k){
++    const gh = await viaGurs(an);
++    if (gh && exactPrec(gh.prec)) return done(k, gh);
+     const ah = await viaAddrova(an);
+     if (ah && exactPrec(ah.prec)) return done(k, ah);
+     if (!nomUp()){ if (ah) return done(k, ah); throw Object.assign(new Error('Iskanje naslovov počiva (omejitev strežnika).'), { code:'limit' }); }
+diff -ruN a/source/src/59-gurs.js b/source/src/59-gurs.js
+--- a/source/src/59-gurs.js	2026-12-03 08:49:30.972373694 +0000
++++ b/source/src/59-gurs.js	2026-12-03 08:49:30.976733843 +0000
+@@ -308,7 +308,198 @@
+   const setData = (sh, lo) => { shared = sh || []; local = lo || []; build(); R.loaded = true; };
+ 
+   if (typeof GURS_HOOK !== 'undefined'){ GURS_HOOK.lookup = lookup; GURS_HOOK.suggest = suggest; GURS_HOOK.count = count; }
+-  Object.assign(R, { init, importText, parse:parse_, parseAddr:parse, lookup, suggest, clear, forgetMemo:() => memo.clear(), exportJson, info, count, pack, unpack, label, setStore, setData, obcList, nk, DEF_OBC, SRC, MAXBYTES, okPt });
++  /* ---------- Register naslovov prek spleta (GURS OGC API) ----------
++     Zakaj: celotne Slovenije (1.103.845 naslovov) ni mogoče imeti v napravi.
++     Poizvedba vrne točno hišno številko (E, N v D96/TM) in EID_NASLOV.
++     Vsak zadetek se shrani v IndexedDB -> isti naslov drugič dela brez povezave.
++     Brez ključa, brez računa, brez piškotkov. */
++  const LIVE = (() => {
++    const API = 'https://ipi.eprostor.gov.si/wfs-si-gurs-rn/ogc/features/collections/SI.GURS.RN:REGISTER_NASLOVOV/items';
++    const DBN = 'kp.gurslive', ST = 'addr', KEEP = 25000, TMO = 5000;
++    const TTL = 365 * 864e5;            // zadetek velja leto dni, nato se tiho osveži (ulice se preštevilčijo)
++    const mem = new Map();
++    let db = null, openPr = null, writes = 0;
++    const R = { on:true, calls:0, hits:0, errors:0, lastOk:0 };
++
++    /* ---- shramba (IndexedDB; če ni na voljo, samo pomnilnik te seje) ---- */
++    function open(){
++      if (db) return Promise.resolve(db);
++      if (openPr) return openPr;
++      openPr = new Promise(res => {
++        let done = false; const fin = v => { if (!done){ done = true; db = v; res(v); } };
++        try {
++          if (typeof indexedDB === 'undefined') return fin(null);
++          const rq = indexedDB.open(DBN, 1);
++          rq.onupgradeneeded = () => { try { rq.result.createObjectStore(ST); } catch(e){} };
++          rq.onsuccess = () => fin(rq.result);
++          rq.onerror = () => fin(null);
++          rq.onblocked = () => fin(null);
++          setTimeout(() => fin(db || null), 1500);
++        } catch(e){ fin(null); }
++      });
++      return openPr;
++    }
++    async function dbGet(k){
++      if (mem.has(k)) return mem.get(k);
++      const d = await open(); if (!d) return null;
++      return new Promise(res => {
++        try {
++          const r = d.transaction(ST, 'readonly').objectStore(ST).get(k);
++          r.onsuccess = () => res(r.result || null);
++          r.onerror = () => res(null);
++        } catch(e){ res(null); }
++      });
++    }
++    async function dbPut(k, v){
++      mem.set(k, v);
++      const d = await open(); if (!d) return;
++      try {
++        const s = d.transaction(ST, 'readwrite').objectStore(ST);
++        s.put(v, k);
++        if (++writes % 200 === 0){                       // mehka meja: najstarejši se brišejo
++          let i = 0;
++          try {
++            const c = s.openCursor();
++            c.onsuccess = () => { const x = c.result; if (!x) return; if (++i > KEEP) x.delete(); x.continue(); };
++          } catch(e){}
++        }
++      } catch(e){}
++    }
++
++    /* ---- naslov -> polja ---- */
++    const esc = v => String(v == null ? '' : v).replace(/'/g, "''");
++    const key = f => [nk(f.o || ''), nk(f.n || ''), nk(f.u || ''), String(+f.h), String(f.d || '').toLowerCase()].join('|');
++
++    function split(t){
++      const parts = String(t || '').split(',').map(x => x.trim()).filter(Boolean);
++      let n = '', rest = parts[0] || String(t || '');
++      if (parts.length > 1){
++        n = String(parts[parts.length - 1]).replace(/^\d{4}\s+/, '');
++        rest = parts.slice(0, -1).join(' ');
++      }
++      const m = /^(.*?)[\s,]+(\d+)\s*[\/\-–]?\s*([A-Za-z]?)$/.exec(rest.trim());   // 12a, 12 a, 12/a, 12-a
++      if (!m) return { o:'', n:n || rest.trim(), u:'', h:'', d:'' };
++      return { o:'', n, u:m[1].trim(), h:m[2], d:m[3] || '' };
++    }
++    function fields(input, o){
++      o = o || {};
++      let f;
++      if (input && typeof input === 'object'){          // { n, u, h, d } — nikoli ne razstavljamo objekta kot besedila
++        f = { o:input.o || input.obcina || '', n:input.n || input.naselje || '', u:input.u || input.ulica || '',
++              h:(input.h != null ? input.h : (input.hs != null ? input.hs : '')), d:input.d || input.dodatek || '' };
++      } else {
++        let a = null;
++        try { if (typeof parse === 'function') a = parse(String(input || '')); } catch(e){ a = null; }
++        if (a && typeof a === 'object' && (a.n || a.naselje || a.u || a.ulica)){
++          f = { o:a.o || a.obcina || '', n:a.n || a.naselje || '', u:a.u || a.ulica || '',
++                h:(a.h != null ? a.h : (a.hs != null ? a.hs : '')), d:a.d || a.dodatek || '' };
++          if (!f.n || !(+f.h)){ const s = split(String(input || '')); if (!f.n) f.n = s.n; if (!f.u) f.u = s.u; if (!(+f.h)) f.h = s.h; if (!f.d) f.d = s.d; }
++        } else f = split(String(input || ''));
++      }
++      if (!f.n && o.naselje) f.n = String(o.naselje);
++      if (!f.o && o.obcina) f.o = String(o.obcina);
++      if (f.u && f.n && nk(f.u) === nk(f.n)) f.u = '';    // vas brez ulic: »Kapele 9« = naselje Kapele, hišna 9 (v registru je ulica prazna)
++      let h = f.h, d = String(f.d || '');
++      const mh = /^\s*(\d+)\s*[\/\-–]?\s*([A-Za-z]?)\s*$/.exec(String(h == null ? '' : h));   // h:'15a' / '15 a' / '15/a' -> 15 + 'a' (izrecni d ima prednost)
++      if (mh){ h = mh[1]; if (!d) d = mh[2]; }
++      return { o:String(f.o || '').trim(), n:String(f.n || '').trim(), u:String(f.u || '').trim(), h,
++               d:d.replace(/[^A-Za-z]/g, '').trim() };   // "8/a" -> "a"
++    }
++
++    /* ---- CQL (enako, kot ga uporablja uradni iskalnik) ---- */
++    function cql(f){
++      const p = [];
++      if (f.o) p.push("OBCINA_NAZIV='" + esc(f.o) + "'");
++      if (f.n) p.push("NASELJE_NAZIV='" + esc(f.n) + "'");
++      if (f.u) p.push("ULICA_NAZIV='" + esc(f.u) + "'");
++      p.push('HS_STEVILKA=' + (+f.h));
++      if (f.d) p.push("HS_DODATEK='" + esc(f.d) + "'");
++      return p.join(' AND ');
++    }
++
++    /* ---- izbira prave vrstice: ulica + točno ta dodatek (8 ni 8a) ---- */
++    const SUF = /\b(ulica|cesta|trg|pot|nabrezje|drevored|prehod|obala|naselje)\b/g;
++    function streetEq(a, b){                            // "Kajuhova 8" = "Kajuhova ulica 8"
++      const x = nk(a || ''), y = nk(b || '');
++      if (!x || !y) return x === y;
++      if (x === y) return true;
++      const sx = x.replace(SUF, '').replace(/\s+/g, ' ').trim(), sy = y.replace(SUF, '').replace(/\s+/g, ' ').trim();
++      return !!sx && !!sy && sx === sy;
++    }
++    function pick(list, f, loose){
++      const ud = String(f.d || '').toLowerCase();
++      const un = nk(f.u || '');
++      for (const x of list){
++        const pr = (x && x.properties) || x || {};
++        if (loose){ if (!pr.ULICA_NAZIV || !streetEq(pr.ULICA_NAZIV, f.u)) continue; }
++        else if (nk(pr.ULICA_NAZIV || '') !== un) continue;
++        if (String(pr.HS_DODATEK || '').toLowerCase() !== ud) continue;
++        if (+pr.HS_STEVILKA !== +f.h) continue;
++        const e = +pr.E, nn = +pr.N;
++        if (!isFinite(e) || !isFinite(nn)) continue;
++        let ll = null;
++        try { ll = d96ToWgs84(e, nn); } catch(err){ ll = null; }
++        if (!ll || !okPt(ll.lat, ll.lon)) continue;
++        const lab = (pr.ULICA_NAZIV ? pr.ULICA_NAZIV + ' ' : '') + pr.HS_STEVILKA + (pr.HS_DODATEK || '') + ', ' + (pr.NASELJE_NAZIV || f.n);
++        return { lat:+ll.lat.toFixed(6), lon:+ll.lon.toFixed(6), label:lab, eid:String(pr.EID_NASLOV || ''),
++                 obcina:String(pr.OBCINA_NAZIV || f.o || ''), prec:'hisna', src:'gurs', at:new Date().toISOString() };
++      }
++      return null;
++    }
++
++    /* ---- glavni vstop: GURS.remote('Kajuhova 8, Brežice') ali GURS.remote({n,u,h}) ---- */
++    async function lookup(input, o){
++      o = o || {};
++      if (R.on === false) return null;
++      const f = fields(input, o);
++      if (!f.n || !(+f.h)) return null;                    // brez naselja ali hišne številke ne ugibamo
++      const k = key(f);
++      const hit = await dbGet(k);
++      const ok = !!hit && isFinite(hit.lat) && isFinite(hit.lon);
++      const age = ok ? (Date.now() - Date.parse(hit.at || 0)) : Infinity;
++      if (ok && o.recheck !== true && age < TTL){ R.hits++; return Object.assign({}, hit, { cached:true }); }
++      const got = await query(f);
++      if (got){ dbPut(k, got); return got; }
++      if (ok){ R.hits++; return Object.assign({}, hit, { cached:true, stale:true }); }   // staro je boljše kot nič
++      return null;
++    }
++
++    /* ---- ena ali dve poizvedbi: točna ulica, nato ohlapna ("Kajuhova" = "Kajuhova ulica") ---- */
++    async function query(f){
++      const list = await feats(f);
++      const got = list ? pick(list, f, false) : null;
++      if (got) return got;
++      if (!f.u) return null;
++      const l2 = await feats(Object.assign({}, f, { u:'' }));     // ista številka, ista hišna, brez ulice
++      return l2 ? pick(l2, f, true) : null;
++    }
++    async function feats(f){
++      if (typeof fetch !== 'function') return null;
++      const url = API + '?filter=' + encodeURIComponent(cql(f)) + '&limit=10&f=application/json';
++      R.calls++;
++      let ac = null, to = 0;
++      try {
++        ac = (typeof AbortController === 'function') ? new AbortController() : null;
++        if (ac) to = setTimeout(() => { try { ac.abort(); } catch(e){} }, TMO);
++        const res = await fetch(url, { method:'GET', mode:'cors', credentials:'omit', cache:'no-store',
++          referrerPolicy:'no-referrer', signal: ac ? ac.signal : undefined });
++        if (!res.ok) throw new Error('HTTP ' + res.status);
++        const j = await res.json();
++        R.lastOk = Date.now();
++        return (j && j.features) || [];
++      } catch(e){ R.errors++; return null; }
++      finally { if (to) clearTimeout(to); }
++    }
++
++    function forget(){ try { mem.clear(); } catch(e){} }
++    function info(){
++      return { on:R.on, calls:R.calls, hits:R.hits, errors:R.errors, lastOk:R.lastOk,
++               cached:mem.size, api:API };
++    }
++    return { lookup, info, forget, key, cql, pick, fields, R };
++  })();
++
++  Object.assign(R, { init, remote:LIVE.lookup, live:LIVE, importText, parse:parse_, parseAddr:parse, lookup, suggest, clear, forgetMemo:() => memo.clear(), exportJson, info, count, pack, unpack, label, setStore, setData, obcList, nk, DEF_OBC, SRC, MAXBYTES, okPt });
+   return R;
+ })();
+ 
+diff -ruN a/web/app.js b/web/app.js
+--- a/web/app.js	2026-12-03 08:49:30.974746129 +0000
++++ b/web/app.js	2026-12-03 08:49:30.978570276 +0000
+@@ -999,7 +999,7 @@
+   const patientHit = k => { const ps = (typeof S !== 'undefined' && S && S.patients) || []; for (const p of ps) if (p.gc && p.gc.k === k && p.addr && key(p.addr) === k && isFinite(p.gc.lat) && isFinite(p.gc.lon)) return p.gc; return null; };
+   function remember(k, res){
+     mem.set(k, res);
+-    if (res.src !== 'osm' && res.src !== 'addrova') return;
++    if (res.src !== 'osm' && res.src !== 'addrova' && res.src !== 'gurs') return;
+     let any = false;
+     for (const p of ((typeof S !== 'undefined' && S && S.patients) || [])) if (p.addr && key(p.addr) === k){ p.gc = { k, lat:+res.lat.toFixed(6), lon:+res.lon.toFixed(6), prec:res.prec, src:res.src, at:new Date().toISOString() }; any = true; }
+     if (any && typeof save === 'function') save();
+@@ -1093,6 +1093,22 @@
+   const placeQ = an => { const cen = an.cen; let q = an.t; const town = String((cen && cen.label) || '').split(' - ')[0]; if (cen && town && !norm(q).includes(norm(town))) q += ', ' + town; return q; };
+   const isHr = an => HR_TOWN.test(an.t) || (an.g && an.g.kind === 'mesto' && HR_TOWN.test(an.g.label || ''));
+   const nomUp = () => nomOn() && Date.now() >= coolUntil;
++  /* v2_14: register naslovov GURS prek spleta — za naslove, ki jih uvožena
++     datoteka ne vsebuje. Točna hišna številka, brez ključa; zadetek se shrani
++     za vedno (glej GURS.live). Nikoli ne ugiba: če hišne številke ni, vrne null
++     in nadaljuje po starem (Addrova, Nominatim, središče naselja z opozorilom). */
++  async function viaGurs(an){
++    if (typeof GURS === 'undefined' || typeof GURS.remote !== 'function') return null;
++    if (!an || an.mode !== 'search') return null;               // 'import', 'poi', 'settlement' ne potrebujejo poizvedbe
++    if (isHr(an)) return null;                                  // naslov zunaj Slovenije: brez poizvedbe (zahteva 7)
++    const cen = an.cen && isFinite(+an.cen.lat) && isFinite(+an.cen.lon) ? an.cen : null;
++    try {
++      const r = await GURS.remote(an.t, { naselje: (an.g && an.g.kind === 'naselje' ? an.g.label : '') });
++      if (!r || !isFinite(r.lat) || !isFinite(r.lon)) return null;
++      if (cen && dkm(r.lat, r.lon, cen.lat, cen.lon) > (cen.kind === 'mesto' ? 16 : 9)) return null;   // zadetek v drugem kraju: ne zaupaj
++      return { lat:r.lat, lon:r.lon, prec:'hisna', src:'gurs', disp:'GURS: ' + (r.label || '') };
++    } catch(e){ return null; }
++  }
+   /* v2_13: Addrova (GURS) pred Nominatimom. Napaka Addrova ni usodna, če je na voljo drug vir. */
+   async function viaAddrova(an){
+     if (!addrovaUp() || isHr(an)) return null;
+@@ -1102,6 +1118,8 @@
+   }
+   const done = (k, res) => { R.lastOk = Date.now(); setStatus('ok'); remember(k, res); return res; };
+   async function lookup(an, k){
++    const gh = await viaGurs(an);
++    if (gh && exactPrec(gh.prec)) return done(k, gh);
+     const ah = await viaAddrova(an);
+     if (ah && exactPrec(ah.prec)) return done(k, ah);
+     if (!nomUp()){ if (ah) return done(k, ah); throw Object.assign(new Error('Iskanje naslovov počiva (omejitev strežnika).'), { code:'limit' }); }
+@@ -8237,7 +8255,198 @@
+   const setData = (sh, lo) => { shared = sh || []; local = lo || []; build(); R.loaded = true; };
+ 
+   if (typeof GURS_HOOK !== 'undefined'){ GURS_HOOK.lookup = lookup; GURS_HOOK.suggest = suggest; GURS_HOOK.count = count; }
+-  Object.assign(R, { init, importText, parse:parse_, parseAddr:parse, lookup, suggest, clear, forgetMemo:() => memo.clear(), exportJson, info, count, pack, unpack, label, setStore, setData, obcList, nk, DEF_OBC, SRC, MAXBYTES, okPt });
++  /* ---------- Register naslovov prek spleta (GURS OGC API) ----------
++     Zakaj: celotne Slovenije (1.103.845 naslovov) ni mogoče imeti v napravi.
++     Poizvedba vrne točno hišno številko (E, N v D96/TM) in EID_NASLOV.
++     Vsak zadetek se shrani v IndexedDB -> isti naslov drugič dela brez povezave.
++     Brez ključa, brez računa, brez piškotkov. */
++  const LIVE = (() => {
++    const API = 'https://ipi.eprostor.gov.si/wfs-si-gurs-rn/ogc/features/collections/SI.GURS.RN:REGISTER_NASLOVOV/items';
++    const DBN = 'kp.gurslive', ST = 'addr', KEEP = 25000, TMO = 5000;
++    const TTL = 365 * 864e5;            // zadetek velja leto dni, nato se tiho osveži (ulice se preštevilčijo)
++    const mem = new Map();
++    let db = null, openPr = null, writes = 0;
++    const R = { on:true, calls:0, hits:0, errors:0, lastOk:0 };
++
++    /* ---- shramba (IndexedDB; če ni na voljo, samo pomnilnik te seje) ---- */
++    function open(){
++      if (db) return Promise.resolve(db);
++      if (openPr) return openPr;
++      openPr = new Promise(res => {
++        let done = false; const fin = v => { if (!done){ done = true; db = v; res(v); } };
++        try {
++          if (typeof indexedDB === 'undefined') return fin(null);
++          const rq = indexedDB.open(DBN, 1);
++          rq.onupgradeneeded = () => { try { rq.result.createObjectStore(ST); } catch(e){} };
++          rq.onsuccess = () => fin(rq.result);
++          rq.onerror = () => fin(null);
++          rq.onblocked = () => fin(null);
++          setTimeout(() => fin(db || null), 1500);
++        } catch(e){ fin(null); }
++      });
++      return openPr;
++    }
++    async function dbGet(k){
++      if (mem.has(k)) return mem.get(k);
++      const d = await open(); if (!d) return null;
++      return new Promise(res => {
++        try {
++          const r = d.transaction(ST, 'readonly').objectStore(ST).get(k);
++          r.onsuccess = () => res(r.result || null);
++          r.onerror = () => res(null);
++        } catch(e){ res(null); }
++      });
++    }
++    async function dbPut(k, v){
++      mem.set(k, v);
++      const d = await open(); if (!d) return;
++      try {
++        const s = d.transaction(ST, 'readwrite').objectStore(ST);
++        s.put(v, k);
++        if (++writes % 200 === 0){                       // mehka meja: najstarejši se brišejo
++          let i = 0;
++          try {
++            const c = s.openCursor();
++            c.onsuccess = () => { const x = c.result; if (!x) return; if (++i > KEEP) x.delete(); x.continue(); };
++          } catch(e){}
++        }
++      } catch(e){}
++    }
++
++    /* ---- naslov -> polja ---- */
++    const esc = v => String(v == null ? '' : v).replace(/'/g, "''");
++    const key = f => [nk(f.o || ''), nk(f.n || ''), nk(f.u || ''), String(+f.h), String(f.d || '').toLowerCase()].join('|');
++
++    function split(t){
++      const parts = String(t || '').split(',').map(x => x.trim()).filter(Boolean);
++      let n = '', rest = parts[0] || String(t || '');
++      if (parts.length > 1){
++        n = String(parts[parts.length - 1]).replace(/^\d{4}\s+/, '');
++        rest = parts.slice(0, -1).join(' ');
++      }
++      const m = /^(.*?)[\s,]+(\d+)\s*[\/\-–]?\s*([A-Za-z]?)$/.exec(rest.trim());   // 12a, 12 a, 12/a, 12-a
++      if (!m) return { o:'', n:n || rest.trim(), u:'', h:'', d:'' };
++      return { o:'', n, u:m[1].trim(), h:m[2], d:m[3] || '' };
++    }
++    function fields(input, o){
++      o = o || {};
++      let f;
++      if (input && typeof input === 'object'){          // { n, u, h, d } — nikoli ne razstavljamo objekta kot besedila
++        f = { o:input.o || input.obcina || '', n:input.n || input.naselje || '', u:input.u || input.ulica || '',
++              h:(input.h != null ? input.h : (input.hs != null ? input.hs : '')), d:input.d || input.dodatek || '' };
++      } else {
++        let a = null;
++        try { if (typeof parse === 'function') a = parse(String(input || '')); } catch(e){ a = null; }
++        if (a && typeof a === 'object' && (a.n || a.naselje || a.u || a.ulica)){
++          f = { o:a.o || a.obcina || '', n:a.n || a.naselje || '', u:a.u || a.ulica || '',
++                h:(a.h != null ? a.h : (a.hs != null ? a.hs : '')), d:a.d || a.dodatek || '' };
++          if (!f.n || !(+f.h)){ const s = split(String(input || '')); if (!f.n) f.n = s.n; if (!f.u) f.u = s.u; if (!(+f.h)) f.h = s.h; if (!f.d) f.d = s.d; }
++        } else f = split(String(input || ''));
++      }
++      if (!f.n && o.naselje) f.n = String(o.naselje);
++      if (!f.o && o.obcina) f.o = String(o.obcina);
++      if (f.u && f.n && nk(f.u) === nk(f.n)) f.u = '';    // vas brez ulic: »Kapele 9« = naselje Kapele, hišna 9 (v registru je ulica prazna)
++      let h = f.h, d = String(f.d || '');
++      const mh = /^\s*(\d+)\s*[\/\-–]?\s*([A-Za-z]?)\s*$/.exec(String(h == null ? '' : h));   // h:'15a' / '15 a' / '15/a' -> 15 + 'a' (izrecni d ima prednost)
++      if (mh){ h = mh[1]; if (!d) d = mh[2]; }
++      return { o:String(f.o || '').trim(), n:String(f.n || '').trim(), u:String(f.u || '').trim(), h,
++               d:d.replace(/[^A-Za-z]/g, '').trim() };   // "8/a" -> "a"
++    }
++
++    /* ---- CQL (enako, kot ga uporablja uradni iskalnik) ---- */
++    function cql(f){
++      const p = [];
++      if (f.o) p.push("OBCINA_NAZIV='" + esc(f.o) + "'");
++      if (f.n) p.push("NASELJE_NAZIV='" + esc(f.n) + "'");
++      if (f.u) p.push("ULICA_NAZIV='" + esc(f.u) + "'");
++      p.push('HS_STEVILKA=' + (+f.h));
++      if (f.d) p.push("HS_DODATEK='" + esc(f.d) + "'");
++      return p.join(' AND ');
++    }
++
++    /* ---- izbira prave vrstice: ulica + točno ta dodatek (8 ni 8a) ---- */
++    const SUF = /\b(ulica|cesta|trg|pot|nabrezje|drevored|prehod|obala|naselje)\b/g;
++    function streetEq(a, b){                            // "Kajuhova 8" = "Kajuhova ulica 8"
++      const x = nk(a || ''), y = nk(b || '');
++      if (!x || !y) return x === y;
++      if (x === y) return true;
++      const sx = x.replace(SUF, '').replace(/\s+/g, ' ').trim(), sy = y.replace(SUF, '').replace(/\s+/g, ' ').trim();
++      return !!sx && !!sy && sx === sy;
++    }
++    function pick(list, f, loose){
++      const ud = String(f.d || '').toLowerCase();
++      const un = nk(f.u || '');
++      for (const x of list){
++        const pr = (x && x.properties) || x || {};
++        if (loose){ if (!pr.ULICA_NAZIV || !streetEq(pr.ULICA_NAZIV, f.u)) continue; }
++        else if (nk(pr.ULICA_NAZIV || '') !== un) continue;
++        if (String(pr.HS_DODATEK || '').toLowerCase() !== ud) continue;
++        if (+pr.HS_STEVILKA !== +f.h) continue;
++        const e = +pr.E, nn = +pr.N;
++        if (!isFinite(e) || !isFinite(nn)) continue;
++        let ll = null;
++        try { ll = d96ToWgs84(e, nn); } catch(err){ ll = null; }
++        if (!ll || !okPt(ll.lat, ll.lon)) continue;
++        const lab = (pr.ULICA_NAZIV ? pr.ULICA_NAZIV + ' ' : '') + pr.HS_STEVILKA + (pr.HS_DODATEK || '') + ', ' + (pr.NASELJE_NAZIV || f.n);
++        return { lat:+ll.lat.toFixed(6), lon:+ll.lon.toFixed(6), label:lab, eid:String(pr.EID_NASLOV || ''),
++                 obcina:String(pr.OBCINA_NAZIV || f.o || ''), prec:'hisna', src:'gurs', at:new Date().toISOString() };
++      }
++      return null;
++    }
++
++    /* ---- glavni vstop: GURS.remote('Kajuhova 8, Brežice') ali GURS.remote({n,u,h}) ---- */
++    async function lookup(input, o){
++      o = o || {};
++      if (R.on === false) return null;
++      const f = fields(input, o);
++      if (!f.n || !(+f.h)) return null;                    // brez naselja ali hišne številke ne ugibamo
++      const k = key(f);
++      const hit = await dbGet(k);
++      const ok = !!hit && isFinite(hit.lat) && isFinite(hit.lon);
++      const age = ok ? (Date.now() - Date.parse(hit.at || 0)) : Infinity;
++      if (ok && o.recheck !== true && age < TTL){ R.hits++; return Object.assign({}, hit, { cached:true }); }
++      const got = await query(f);
++      if (got){ dbPut(k, got); return got; }
++      if (ok){ R.hits++; return Object.assign({}, hit, { cached:true, stale:true }); }   // staro je boljše kot nič
++      return null;
++    }
++
++    /* ---- ena ali dve poizvedbi: točna ulica, nato ohlapna ("Kajuhova" = "Kajuhova ulica") ---- */
++    async function query(f){
++      const list = await feats(f);
++      const got = list ? pick(list, f, false) : null;
++      if (got) return got;
++      if (!f.u) return null;
++      const l2 = await feats(Object.assign({}, f, { u:'' }));     // ista številka, ista hišna, brez ulice
++      return l2 ? pick(l2, f, true) : null;
++    }
++    async function feats(f){
++      if (typeof fetch !== 'function') return null;
++      const url = API + '?filter=' + encodeURIComponent(cql(f)) + '&limit=10&f=application/json';
++      R.calls++;
++      let ac = null, to = 0;
++      try {
++        ac = (typeof AbortController === 'function') ? new AbortController() : null;
++        if (ac) to = setTimeout(() => { try { ac.abort(); } catch(e){} }, TMO);
++        const res = await fetch(url, { method:'GET', mode:'cors', credentials:'omit', cache:'no-store',
++          referrerPolicy:'no-referrer', signal: ac ? ac.signal : undefined });
++        if (!res.ok) throw new Error('HTTP ' + res.status);
++        const j = await res.json();
++        R.lastOk = Date.now();
++        return (j && j.features) || [];
++      } catch(e){ R.errors++; return null; }
++      finally { if (to) clearTimeout(to); }
++    }
++
++    function forget(){ try { mem.clear(); } catch(e){} }
++    function info(){
++      return { on:R.on, calls:R.calls, hits:R.hits, errors:R.errors, lastOk:R.lastOk,
++               cached:mem.size, api:API };
++    }
++    return { lookup, info, forget, key, cql, pick, fields, R };
++  })();
++
++  Object.assign(R, { init, remote:LIVE.lookup, live:LIVE, importText, parse:parse_, parseAddr:parse, lookup, suggest, clear, forgetMemo:() => memo.clear(), exportJson, info, count, pack, unpack, label, setStore, setData, obcList, nk, DEF_OBC, SRC, MAXBYTES, okPt });
+   return R;
+ })();
+ 
+diff -ruN a/web/index.html b/web/index.html
+--- a/web/index.html	2026-12-03 08:49:30.975023703 +0000
++++ b/web/index.html	2026-12-03 08:49:30.978835011 +0000
+@@ -2,7 +2,7 @@
+ <html lang="sl">
+ <head>
+ <meta charset="utf-8">
+-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self'; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://router.project-osrm.org https://routing.openstreetmap.de https://nominatim.openstreetmap.org https://api.addrova.com; manifest-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'">
++<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self'; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://router.project-osrm.org https://routing.openstreetmap.de https://nominatim.openstreetmap.org https://api.addrova.com https://ipi.eprostor.gov.si; manifest-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'">
+ <meta name="referrer" content="no-referrer">
+ <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+ <meta name="robots" content="noindex, nofollow">
+diff -ruN a/web/sw.js b/web/sw.js
+--- a/web/sw.js	2026-12-03 08:49:30.974733613 +0000
++++ b/web/sw.js	2026-12-03 08:49:30.978557385 +0000
+@@ -1,7 +1,7 @@
+ /* Service worker: samo lupina aplikacije (HTML/JS/CSS/ikone). Podatkov o pacientih NE shranjuje –
+    za to skrbi Firestore (šifriran prenos, lokalna kopija v brskalniku, ki se ob odjavi izbriše).
+    Strategija: najprej omrežje (vedno sveža različica), ob izpadu signala predpomnilnik. */
+-const CACHE = 'kp-shell-95b4b2f0ed';
++const CACHE = 'kp-shell-3f696f7800';
+ const SHELL = ['./', 'index.html', 'app.js', 'style.css', 'config.js', 'boot.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+ self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL).catch(() => {})).then(() => self.skipWaiting())); });
+ self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('kp-shell-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
