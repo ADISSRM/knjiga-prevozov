@@ -504,35 +504,38 @@ li.w-bend::marker{color:var(--accent)} li.w-bad::marker{color:var(--bad)}
 .dotbadge{position:absolute;top:5px;right:calc(50% - 16px);width:8px;height:8px;border-radius:50%;background:var(--accent)}
 
 /* ---------- V2: logotipi ----------
-   Pas z logotipoma je VEDNO svetel, tudi v temni temi: logotip ZD Brežice ima temno besedilo,
-   zato bi bil na temni podlagi neberljiv. Znak NMP je okrogel in stoji na obeh podlagah. */
-.logobar{display:flex;align-items:center;justify-content:center;gap:14px;background:#fff;border:0;border-radius:0;padding:0;min-height:auto;max-width:100%;flex-wrap:wrap;color:#0D1A2C}
-.logobar i{width:1px;align-self:stretch;background:rgba(13,26,44,.18);opacity:1}
-.logoitem{display:inline-flex;align-items:center}
-.logoitem img{height:auto;width:auto;max-width:100%;object-fit:contain;display:block}
+   Oba logotipa sta visoka natanko toliko kot njun krog (ZD: 1402x414, NMP: 784x784), zato je
+   enaka višina = enak premer kroga = optično uravnotežen par. Pas z logotipoma je VEDNO svetel,
+   tudi v temni temi: besedilo ZD Brežice je temno in bi bilo na temni podlagi neberljivo. */
+.logobar{display:flex;align-items:center;justify-content:center;gap:18px;background:#fff;border:0;border-radius:0;padding:0;min-height:auto;max-width:100%;flex-wrap:nowrap;color:#0D1A2C}
+.logobar i{width:1px;height:34px;flex:none;background:rgba(13,26,44,.16);opacity:1}
+.logoitem{display:inline-flex;align-items:center;min-width:0}
+.logoitem img{display:block;width:auto;height:auto;max-width:100%;object-fit:contain}
 .logoitem .lf{font:600 12px var(--font-display);color:#0D1A2C;letter-spacing:-.01em}
 .logoprev{min-height:70px;background:#fff;border:1px solid var(--line);border-radius:12px;display:grid;place-items:center;padding:10px}
 .logoprev img{max-height:60px;max-width:100%}
 /* Prijava: svetel pas čez vrh zaslona, kot glava dopisa. Pas je prvo, kar se pokaže. */
-.authband{flex:none;min-height:78px;padding:12px 20px;border-bottom:1px solid rgba(13,26,44,.12)}
-.authband .logoitem[data-logo="zd"] img{height:46px}
-.authband .logoitem[data-logo="nmp"] img{height:50px}
+.authband{flex:none;padding:14px clamp(14px,3vw,26px);border-bottom:1px solid rgba(13,26,44,.1)}
+.authband .logoitem[data-logo="zd"] img{width:168px}
+.authband .logoitem[data-logo="nmp"] img{width:50px}
 /* Stranska vrstica: ZD čez širino pasu, znak NMP ob imenu aplikacije (kjer je stal »KP«). */
-.railband{align-self:stretch;background:#fff;border-radius:12px;padding:10px 12px;min-height:62px}
-.railband .logoitem[data-logo="zd"] img{width:100%;max-width:196px;height:auto}
-.nmpmark{background:transparent;padding:0;width:46px;height:46px;border-radius:50%;overflow:hidden}
+.railband{align-self:stretch;background:#fff;border-radius:12px;padding:12px 14px;justify-content:center}
+.railband .logoitem[data-logo="zd"] img{width:100%;max-width:190px}
+.nmpmark{background:transparent;padding:0;width:42px;height:42px;flex:none;border-radius:50%;overflow:hidden}
 .nmpmark .logoitem{width:100%;height:100%;justify-content:center}
-.nmpmark .logoitem img{width:100%;height:100%;border-radius:50%}
-.rail .brand .nmpmark,.auth-art .brand .nmpmark{box-shadow:0 0 0 1.5px rgba(255,255,255,.6)}
+.nmpmark .logoitem img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.rail .brand .nmpmark,.auth-art .brand .nmpmark{box-shadow:0 0 0 1px rgba(255,255,255,.28)}
+.auth-art .brand .nmpmark{width:46px;height:46px}
 /* Telefon: vsaka stran (tudi dispečerjeva) se začne s tankim pasom: ZD levo, NMP desno. */
 .workband{display:none}
-.workband .logoitem[data-logo="zd"] img{height:34px}
-.workband .logoitem[data-logo="nmp"] img{height:38px}
+.workband .logoitem[data-logo="zd"] img{width:128px}
+.workband .logoitem[data-logo="nmp"] img{width:34px}
 @media (max-width:820px){
-  .authband{min-height:64px;padding:10px 14px}
-  .authband .logoitem[data-logo="zd"] img{height:38px}
-  .authband .logoitem[data-logo="nmp"] img{height:42px}
-  .workband{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;border-radius:12px;margin-bottom:-8px}
+  .authband{padding:10px 14px;gap:14px}
+  .authband .logoitem[data-logo="zd"] img{width:124px}
+  .authband .logoitem[data-logo="nmp"] img{width:36px}
+  .authband i{height:26px}
+  .workband{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#fff;border:1px solid rgba(13,26,44,.08);border-radius:12px;padding:8px 10px}
   .workband i{display:none}
 }
 
