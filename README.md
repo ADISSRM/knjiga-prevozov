@@ -18,6 +18,8 @@ Interna PWA za iPhone in Android: dispečer (knjiga, pacienti in nalogi, razpore
 - **Vrstica stanja:** »Brez povezave« in »Na voljo je nova različica — Osveži« (ime predpomnilnika se ob vsaki gradnji spremeni).
 - **Manjši prenos na telefonu:** za zaslon sta pripravljeni pomanjšani različici logotipov (`logos/nmp-mark.png` 26 KB namesto 539 KB, `logos/zd-band.png` 55 KB namesto 205 KB); polna ločljivost ostane za tisk.
 - `firestore.rules`: brez sprememb. Preizkusi: `node run.js` (120 preizkusov, vsi uspešni).
+- **Obvestila na Androidu (APK)**: WebView ne podpira Web Notifications, zato aplikacija zdaj kliče nativni most `window.Android.notify(...)`; dodano dovoljenje `POST_NOTIFICATIONS`, kanal obvestil in zahteva dovoljenja ob zagonu. Obvestila ob objavi/spremembi razporeda in novih odvozih zdaj prikaže sistemsko obvestilo tudi na Samsungu.
+- **Živo (realtime)**: pri vrnitvi aplikacije v ospredje se poslušalci in stanje osvežijo; naročnina na dogodke posadke se pravilno preklopi, ko se spremeni run (nova objava).
 
 ## Spremembe v2_13 (december 2026): točnejši naslovi – register GURS lokalno
 Spremenjeno je **samo zaledje iskanja naslovov**. Zemljevid (ploščice OpenStreetMap), »Zemljevid dneva«, oznake, poti, plasti, upravljanje in videz, zapisi prevozov in Firebase so **nespremenjeni** (`56-map.js` in `style.css` sta enaka kot v v2_12_3, v `50-views.js` sta dodani samo kartici v Nastavitvah; zemljevid je lasten modul brez zunanjih knjižnic, **ne** knjižnica Leaflet, zato je nisem dodajal).

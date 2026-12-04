@@ -24,15 +24,27 @@ const timeOf = iso => { if (!iso) return '–'; const d = new Date(iso); return 
    zato deluje, dokler je aplikacija nameščena in teče (tudi v ozadju). Za obvestila, ko je
    aplikacija popolnoma zaprta, bi potrebovali strežnik za potisna sporočila (FCM). */
 const NOTIF = {
-  supported(){ return typeof window !== 'undefined' && 'Notification' in window; },
+  androidBridge(){ return (typeof window !== 'undefined' && window.Android && typeof window.Android.notify === 'function') ? window.Android : null; },
+  supported(){ const b = this.androidBridge(); return !!b || (typeof window !== 'undefined' && 'Notification' in window); },
   pref(){ try { const p = JSON.parse(store.get('kp.notif') || '{}'); return p && typeof p === 'object' ? p : {}; } catch(e){ return {}; } },
   savePref(p){ store.set('kp.notif', JSON.stringify({ ...this.pref(), ...p })); },
-  permission(){ try { return this.supported() ? Notification.permission : 'unsupported'; } catch(e){ return 'unsupported'; } },
+  permission(){ const b = this.androidBridge(); if (b){ try { return b.notificationsEnabled() ? 'granted' : 'denied'; } catch(e){ return 'denied'; } } try { return this.supported() ? Notification.permission : 'unsupported'; } catch(e){ return 'unsupported'; } },
   enabled(){ return this.supported() && this.pref().on !== false && this.permission() === 'granted'; },
   seenKey(date){ return 'kp.notif.seen.' + date; },
   seen(date){ return store.get(this.seenKey(date)); },
   markSeen(date, sig){ store.set(this.seenKey(date), sig); },
   async ask(){
+    const b = this.androidBridge();
+    if (b){
+      try { b.requestNotificationPermission(); } catch(e){}
+      await new Promise(r => setTimeout(r, 400));
+      if (!b.notificationsEnabled()){ toast('Obvestila so v Androidu zavrnjena. Dovoli jih v nastavitvah aplikacije (Aplikacije → Knjiga prevozov → Obvestila).'); scheduleRender(); return; }
+      this.savePref({ on:true });
+      toast('Obvestila so vklopljena');
+      this.send('Obvestila so vklopljena', 'Ko dispečer objavi razpored ali ga spremeni, dobiš obvestilo.', 'preizkus');
+      scheduleRender();
+      return;
+    }
     if (!this.supported()){ toast('Ta brskalnik ne podpira obvestil. Na iPhonu aplikacijo dodaj na domači zaslon (iOS 16.4 ali novejši).'); return; }
     let p = this.permission();
     if (p === 'default'){ try { p = await Notification.requestPermission(); } catch(e){} }
@@ -43,6 +55,8 @@ const NOTIF = {
     scheduleRender();
   },
   async send(title, body, tag){
+    const b = this.androidBridge();
+    if (b){ try { b.notify(String(title || ''), String(body || ''), String(tag || '')); return true; } catch(e){} }
     try {
       if (navigator.serviceWorker && navigator.serviceWorker.ready){
         const reg = await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 1500))]);
@@ -260,7 +274,12 @@ function stopCrew(){
   CREW.docs = {}; CREW.evs = {};
 }
 function onCrewDoc(d, doc){
-  crewNotify(d, CREW.docs[d], doc || null);
+  const prev = CREW.docs[d];
+  crewNotify(d, prev, doc || null);
+  // če se runKey spremeni (nova objava), odstrani naročnino na stare dogodke
+  if (prev && prev.runKey && (!doc || doc.runKey !== prev.runKey)){
+    const u = CREW.evUnsub[prev.runKey]; if (u){ try { u(); } catch(e){} } delete CREW.evUnsub[prev.runKey]; delete CREW.evs[prev.runKey];
+  }
   if (doc && doc.runKey){
     CREW.docs[d] = doc;
     if (!CREW.evUnsub[doc.runKey]) CREW.evUnsub[doc.runKey] = DB.watchCol('runs/' + doc.runKey + '/events', ch => onCrewEvents(doc.runKey, ch));
@@ -288,3 +307,17 @@ async function sendStatus(date, rideId, status, opts = {}){
   catch(err){ console.error(err); toast('Pošiljanje ni uspelo. Poskusi znova.'); return false; }
 }
 const navUrl = addr => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent((addr || '') + ', Slovenija');
+
+/* ---------- Vrnitev v ospredje: osveži stanje in poslušalce ---------- */
+function resumeSync(){
+  setTimeout(() => {
+    try { if (typeof scheduleRender === 'function') scheduleRender(); } catch(e){}
+    try { if (BACKEND === 'firebase' && ME && typeof SY !== 'undefined' && !SY.started && typeof startSync === 'function') startSync(); } catch(e){}
+    // crew: če poslušalci niso aktivni, jih znova zaženi
+    try { if (ME && isCrew() && (!CREW.unsubs || !CREW.unsubs.length)) startCrew(); } catch(e){}
+  }, 250);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resumeSync(); });
+window.addEventListener('focus', resumeSync);
+window.addEventListener('kp-resume', resumeSync);
+window.addEventListener('online', resumeSync);

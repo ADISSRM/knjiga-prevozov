@@ -1,10 +1,17 @@
 package si.rpb.knjigaprevozov;
 
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -21,14 +28,21 @@ import java.util.Map;
  * Aplikacija »Knjiga prevozov«: celotna spletna aplikacija je vgrajena v assets/www in se
  * prikaže v WebView. Datoteke se strežejo prek https naslova appassets.androidapp.com
  * (shouldInterceptRequest), ker Firebase prijava in shramba zahtevata pravi https izvor.
+ *
+ * Obvestila: WebView ne podpira Web Notifications API, zato aplikacija kliče window.Android.notify(...),
+ * ki objavi sistemsko obvestilo prek nativnega mostu.
  */
 public class MainActivity extends Activity {
   private static final String HOST = "appassets.androidapp.com";
   private static final String BASE = "https://" + HOST + "/";
+  private static final String NOTIF_CHANNEL = "kp-notif";
   private WebView web;
 
   @Override protected void onCreate(Bundle state) {
     super.onCreate(state);
+    createNotificationChannel();
+    requestNotificationPermissionIfNeeded();
+
     web = new WebView(this);
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true);
@@ -43,6 +57,7 @@ public class MainActivity extends Activity {
     s.setUserAgentString(s.getUserAgentString() + " KnjigaPrevozovApp/2.0");
 
     web.setBackgroundColor(0xFF0D1A2C);
+    web.addJavascriptInterface(new JsBridge(this), "Android");
     web.setWebViewClient(new WebViewClient() {
       @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
         Uri u = req == null ? null : req.getUrl();
@@ -76,6 +91,64 @@ public class MainActivity extends Activity {
     setContentView(web);
     if (state != null) web.restoreState(state);
     else web.loadUrl(BASE + "index.html");
+  }
+
+  private void createNotificationChannel() {
+    if (Build.VERSION.SDK_INT >= 26) {
+      NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+      if (nm == null) return;
+      NotificationChannel ch = new NotificationChannel(NOTIF_CHANNEL, "Knjiga prevozov", NotificationManager.IMPORTANCE_DEFAULT);
+      ch.setDescription("Objave razporeda, spremembe in novi odvozi");
+      nm.createNotificationChannel(ch);
+    }
+  }
+
+  private void requestNotificationPermissionIfNeeded() {
+    if (Build.VERSION.SDK_INT >= 33) {
+      if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        requestPermissions(new String[]{ android.Manifest.permission.POST_NOTIFICATIONS }, 1001);
+      }
+    }
+  }
+
+  public static class JsBridge {
+    private final MainActivity a;
+    JsBridge(MainActivity a){ this.a = a; }
+
+    @JavascriptInterface
+    public boolean notificationsEnabled() {
+      if (Build.VERSION.SDK_INT >= 33) {
+        return a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+      }
+      return true;
+    }
+
+    @JavascriptInterface
+    public void requestNotificationPermission() {
+      if (Build.VERSION.SDK_INT >= 33) {
+        a.requestPermissions(new String[]{ android.Manifest.permission.POST_NOTIFICATIONS }, 1001);
+      }
+    }
+
+    @JavascriptInterface
+    public void notify(String title, String body, String tag) {
+      if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
+      NotificationManager nm = (NotificationManager) a.getSystemService(Context.NOTIFICATION_SERVICE);
+      if (nm == null) return;
+      Intent i = a.getPackageManager().getLaunchIntentForPackage(a.getPackageName());
+      PendingIntent pi = (i == null) ? null : PendingIntent.getActivity(a, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+      Notification.Builder nb;
+      if (Build.VERSION.SDK_INT >= 26) nb = new Notification.Builder(a, NOTIF_CHANNEL);
+      else nb = new Notification.Builder(a);
+      nb.setSmallIcon(R.drawable.ic_launcher)
+        .setContentTitle(title == null ? "Knjiga prevozov" : title)
+        .setContentText(body == null ? "" : body)
+        .setAutoCancel(true);
+      if (pi != null) nb.setContentIntent(pi);
+      if (Build.VERSION.SDK_INT < 26) nb.setPriority(Notification.PRIORITY_DEFAULT);
+      int id = (tag == null || tag.isEmpty()) ? (int) System.currentTimeMillis() : tag.hashCode();
+      try { nm.notify(id, nb.build()); } catch (Exception ignored) {}
+    }
   }
 
   private WebResourceResponse asset(String name, String mime) {
@@ -130,6 +203,8 @@ public class MainActivity extends Activity {
   @Override protected void onResume() {
     super.onResume();
     if (web != null) web.onResume();
+    // ob vrnitvi v ospredje obvesti spletno aplikacijo, da osveži stanje
+    if (web != null) web.evaluateJavascript("window.dispatchEvent(new Event('kp-resume'))", null);
   }
 
   @Override protected void onDestroy() {
