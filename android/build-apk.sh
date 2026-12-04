@@ -36,7 +36,7 @@ cp -r assets "$WORK/assetroot/assets"
 
 echo "[3/6] javac"
 find "$WORK/gen" -name '*.java' > "$WORK/srcs.txt"
-echo "src/si/rpb/knjigaprevozov/MainActivity.java" >> "$WORK/srcs.txt"
+find src -name '*.java' >> "$WORK/srcs.txt"
 javac -encoding UTF-8 -nowarn -source 8 -target 8 -bootclasspath "$AJAR" \
   -d "$WORK/classes" @"$WORK/srcs.txt"
 

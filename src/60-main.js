@@ -718,12 +718,13 @@ async function login(u){
   const h = (location.hash || '').slice(1); UI.view = isCrew() ? 'moji' : (STAFF_VIEWS.includes(h) ? h : 'knjiga');
   applyTheme();
   audit('prijava', {});
-  if (isCrew()){ startCrew(); render(); }
+  if (isCrew()){ startCrew(); render(); pushMonitorAuth(); }
   else { render(); await startSync(); loadRemoteUsers(); render(); }
 }
 async function logout(msg = ''){
   if (ME) audit('odjava', {});
   const wasFb = BACKEND === 'firebase';
+  try { if (typeof window !== 'undefined' && window.Android && typeof window.Android.stopMonitor === 'function') window.Android.stopMonitor(); } catch(e){}
   stopSync(); stopCrew(); ME = null; sess.del('kp.sess');
   $('#app').hidden = true; $('#auth').hidden = false; sgClose(); UI.modal = null; renderModal();
   try { ROUTE.forget(); GEOC.forget(); GURS.forgetMemo(); } catch(e){} UI.maps = {}; UI.routeTest = null; UI.routeWarm = null;
@@ -740,6 +741,26 @@ function applyTheme(force){
   if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; else if (force) delete document.documentElement.dataset.theme;
   const b = $('#themeBtn'); if (b) b.textContent = 'Tema: ' + ({ dark:'temna', light:'svetla' }[t] || 'samodejno');
 }
+
+/* ---------- Nativno poslušanje obvestil (Android, zaklenjen zaslon) ---------- */
+async function pushMonitorAuth(){
+  try {
+    const b = (typeof window !== 'undefined' && window.Android && typeof window.Android.setMonitorAuth === 'function') ? window.Android : null;
+    if (!b || BACKEND !== 'firebase' || !ME || !isCrew()) return;
+    const cfg = (typeof KPC !== 'undefined' && KPC.firebase) ? KPC.firebase : {};
+    const apiKey = cfg.apiKey || '', projectId = cfg.projectId || '';
+    const u = (DB && DB.auth) ? DB.auth.currentUser : null;
+    if (!u) return;
+    const token = await u.getIdToken();
+    const info = await u.getIdTokenResult();
+    const expiresIn = info && info.expirationTime ? Math.max(60, Math.floor((new Date(info.expirationTime).getTime() - Date.now()) / 1000)) : 3600;
+    const refresh = (u.stsTokenManager && u.stsTokenManager.refreshToken) ? u.stsTokenManager.refreshToken : '';
+    b.setMonitorAuth(apiKey, projectId, String(ME.id), String(token || ''), String(refresh || ''), expiresIn);
+  } catch(e){ console.warn('pushMonitorAuth', e); }
+}
+// osveži token ob vrnitvi v ospredje
+window.addEventListener('kp-resume', () => { if (ME && isCrew()) pushMonitorAuth(); });
+setInterval(() => { if (ME && isCrew()) pushMonitorAuth(); }, 25 * 60 * 1000);
 
 /* ---------- Primeri (izmišljeni podatki) ---------- */
 async function seedDemo(pw, opts = {}){

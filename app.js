@@ -1,5 +1,5 @@
-/* Žig različice: 8e321e8dff (sestavljeno z build-app.js) */
-window.KP_BUILD = '8e321e8dff';
+/* Žig različice: 9e6e4a3c03 (sestavljeno z build-app.js) */
+window.KP_BUILD = '9e6e4a3c03';
 'use strict';
 /* =====================================================================
    PODATKI: naselja Občine Brežice, ustanove, privzete nastavitve
@@ -7059,17 +7059,22 @@ function crewNotifMsgs(date, oldDoc, doc){
 }
 function crewNotify(date, oldDoc, doc){
   if (!ME || !isCrew() || !NOTIF.supported()) return;
+  // v ozadju (zaklenjen zaslon) obvestila pošilja nativna storitev (KpMonitorService);
+  // tukaj jih ne pošiljamo, da ne podvajamo
+  const nativeBg = (typeof document !== 'undefined' && document.visibilityState === 'hidden' && !!NOTIF.androidBridge());
   const sig = doc ? crewSig(doc) : '', seen = NOTIF.seen(date);
   if (seen === null){
     // prvi stik s tem dnem: brez obvestila, razen če je razpored prispel po odprtju aplikacije (objava med dnevom)
     NOTIF.markSeen(date, sig);
     if (!doc || Date.now() - (CREW.startedAt || 0) < 8000 || !NOTIF.enabled()) return;
+    if (nativeBg) return;
     crewNotifMsgs(date, null, doc).forEach(m => NOTIF.send(m.title, m.body, m.tag));
     return;
   }
   if (seen === sig) return;
   NOTIF.markSeen(date, sig);
   if (!NOTIF.enabled()) return;
+  if (nativeBg) return;
   crewNotifMsgs(date, oldDoc, doc).forEach(m => NOTIF.send(m.title, m.body, m.tag));
 }
 function updateUserRoleLabel(){
@@ -7087,7 +7092,7 @@ function notificationCardHTML(){
   return `<details class="card card-pad" style="margin-top:10px"><summary><b>Obvestila</b> ${st}</summary>
     <div class="stack" style="gap:10px;margin-top:10px">
     <p class="hint" style="margin:0">Obvestilo dobiš, ko dispečer objavi razpored, ko so med dnevom razdeljeni novi odvozi in ob vsaki spremembi (ura, vozilo, posadka).</p>
-    <p class="hint" style="margin:0">Na iPhonu deluje, če je aplikacija dodana na domači zaslon (iOS 16.4 ali novejši). Obvestila prispejo, ko je aplikacija nameščena in teče v ozadju; če je popolnoma zaprta, bi za obvestila potrebovali strežnik za potisna sporočila.</p>
+    <p class="hint" style="margin:0">Na Androidu (APK) obvestila prispejo tudi ob zaklenjenem zaslonu in ko je aplikacija zaprta: v ozadju teče storitev, ki posluša spremembe. Na iPhonu deluje, če je aplikacija dodana na domači zaslon (iOS 16.4 ali novejši); tam obvestila prispejo, ko je aplikacija nameščena in teče v ozadju.</p>
     <div class="row" style="gap:6px">${on ? '<button type="button" class="btn sm" data-act="notifTest">Preizkusi obvestilo</button><button type="button" class="btn sm ghost" data-act="notifOff">Izklopi</button>' : (p === 'denied' ? '<span class="hint">Dovoli obvestila v nastavitvah brskalnika za to stran, nato osveži.</span>' : '<button type="button" class="btn sm primary" data-act="notifOn">Vklopi obvestila</button>')}</div>
     </div></details>`;
 }
@@ -9683,12 +9688,13 @@ async function login(u){
   const h = (location.hash || '').slice(1); UI.view = isCrew() ? 'moji' : (STAFF_VIEWS.includes(h) ? h : 'knjiga');
   applyTheme();
   audit('prijava', {});
-  if (isCrew()){ startCrew(); render(); }
+  if (isCrew()){ startCrew(); render(); pushMonitorAuth(); }
   else { render(); await startSync(); loadRemoteUsers(); render(); }
 }
 async function logout(msg = ''){
   if (ME) audit('odjava', {});
   const wasFb = BACKEND === 'firebase';
+  try { if (typeof window !== 'undefined' && window.Android && typeof window.Android.stopMonitor === 'function') window.Android.stopMonitor(); } catch(e){}
   stopSync(); stopCrew(); ME = null; sess.del('kp.sess');
   $('#app').hidden = true; $('#auth').hidden = false; sgClose(); UI.modal = null; renderModal();
   try { ROUTE.forget(); GEOC.forget(); GURS.forgetMemo(); } catch(e){} UI.maps = {}; UI.routeTest = null; UI.routeWarm = null;
@@ -9705,6 +9711,26 @@ function applyTheme(force){
   if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; else if (force) delete document.documentElement.dataset.theme;
   const b = $('#themeBtn'); if (b) b.textContent = 'Tema: ' + ({ dark:'temna', light:'svetla' }[t] || 'samodejno');
 }
+
+/* ---------- Nativno poslušanje obvestil (Android, zaklenjen zaslon) ---------- */
+async function pushMonitorAuth(){
+  try {
+    const b = (typeof window !== 'undefined' && window.Android && typeof window.Android.setMonitorAuth === 'function') ? window.Android : null;
+    if (!b || BACKEND !== 'firebase' || !ME || !isCrew()) return;
+    const cfg = (typeof KPC !== 'undefined' && KPC.firebase) ? KPC.firebase : {};
+    const apiKey = cfg.apiKey || '', projectId = cfg.projectId || '';
+    const u = (DB && DB.auth) ? DB.auth.currentUser : null;
+    if (!u) return;
+    const token = await u.getIdToken();
+    const info = await u.getIdTokenResult();
+    const expiresIn = info && info.expirationTime ? Math.max(60, Math.floor((new Date(info.expirationTime).getTime() - Date.now()) / 1000)) : 3600;
+    const refresh = (u.stsTokenManager && u.stsTokenManager.refreshToken) ? u.stsTokenManager.refreshToken : '';
+    b.setMonitorAuth(apiKey, projectId, String(ME.id), String(token || ''), String(refresh || ''), expiresIn);
+  } catch(e){ console.warn('pushMonitorAuth', e); }
+}
+// osveži token ob vrnitvi v ospredje
+window.addEventListener('kp-resume', () => { if (ME && isCrew()) pushMonitorAuth(); });
+setInterval(() => { if (ME && isCrew()) pushMonitorAuth(); }, 25 * 60 * 1000);
 
 /* ---------- Primeri (izmišljeni podatki) ---------- */
 async function seedDemo(pw, opts = {}){
