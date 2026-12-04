@@ -1,0 +1,20 @@
+{
+  "project_info": {
+    "project_number": "324547580975",
+    "firebase_url": "https://knjiga-prevozov-53d24.firebaseio.com",
+    "project_id": "knjiga-prevozov-53d24",
+    "storage_bucket": "knjiga-prevozov-53d24.appspot.com"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:324547580975:android:REPLACE_WITH_YOUR_ANDROID_APP_ID",
+        "android_client_info": { "package_name": "si.rpb.knjigaprevozov" }
+      },
+      "oauth_client": [],
+      "api_key": [ { "current_key": "AIzaSyBngMXDNufv2cJ4_F07AFWxYxuVt5Lv9VI" } ],
+      "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+    }
+  ],
+  "configuration_version": "1"
+}

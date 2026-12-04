@@ -1,0 +1,30 @@
+plugins { id 'com.android.application' version '8.2.0'; id 'com.google.gms.google-services' version '4.4.2' apply false }
+android {
+    namespace 'si.rpb.knjigaprevozov'
+    compileSdk 33
+    defaultConfig {
+        applicationId "si.rpb.knjigaprevozov"
+        minSdk 23
+        targetSdk 33
+        versionCode 20000
+        versionName "2.0"
+    }
+    sourceSets {
+        main {
+            java.srcDirs = ['../src']
+            res.srcDirs = ['../res']
+            assets.srcDirs = ['../assets']
+            manifest.srcFile 'src/main/AndroidManifest.xml'
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false }
+        debug { minifyEnabled false }
+    }
+    lint { checkReleaseBuilds false; abortOnError false }
+}
+dependencies {
+    implementation 'com.google.firebase:firebase-messaging:23.4.1'
+}
+
+apply plugin: 'com.google.gms.google-services'

@@ -112,6 +112,7 @@ async function firebaseAdapter(){
   const base = `https://www.gstatic.com/firebasejs/${KPC.sdkVersion || '10.14.1'}/`;
   const [A, AU, F] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
   const app = A.initializeApp(KPC.firebase);
+  try { if (window.Android && typeof window.Android.setFirebaseConfig === 'function') window.Android.setFirebaseConfig(JSON.stringify(KPC.firebase || {})); } catch(e){}
   const auth = AU.getAuth(app);
   let db;
   try { db = F.initializeFirestore(app, KPC.offline === false ? {} : { localCache:F.persistentLocalCache({ tabManager:F.persistentMultipleTabManager() }) }); }

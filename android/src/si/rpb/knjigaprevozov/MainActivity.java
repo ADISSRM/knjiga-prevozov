@@ -22,6 +22,11 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.FirebaseOptions;
+import com.google.firebase.messaging.FirebaseMessaging;
+import org.json.JSONObject;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.HashMap;
@@ -46,7 +51,7 @@ public class MainActivity extends Activity {
     createNotificationChannel();
     requestNotificationPermissionIfNeeded();
     requestBatteryOptimizationExemption();
-    startMonitorService();
+    // FCM: nativna storitev prejema push obvestila tudi ob zaprti aplikaciji
 
     web = new WebView(this);
     WebSettings s = web.getSettings();
@@ -97,6 +102,8 @@ public class MainActivity extends Activity {
     if (state != null) web.restoreState(state);
     else web.loadUrl(BASE + "index.html");
     setForegroundFlag(true);
+    // zahtevaj Firebase konfiguracijo iz spletne aplikacije (za FCM token)
+    if (web != null) web.evaluateJavascript("window.dispatchEvent(new Event('kp-request-fcm-config'))", null);
   }
 
   private void createNotificationChannel() {
@@ -184,6 +191,43 @@ public class MainActivity extends Activity {
     }
 
     @JavascriptInterface
+    public void setFirebaseConfig(String json) {
+      try {
+        if (json == null || json.isEmpty()) return;
+        JSONObject o = new JSONObject(json);
+        String apiKey = o.optString("apiKey", "");
+        String appId = o.optString("appId", "");
+        String projectId = o.optString("projectId", "");
+        String senderId = o.optString("messagingSenderId", "");
+        if (apiKey.isEmpty() || appId.isEmpty() || projectId.isEmpty() || senderId.isEmpty()) return;
+        if (FirebaseApp.getApps(a).isEmpty()) {
+          FirebaseOptions opts = new FirebaseOptions.Builder()
+              .setApiKey(apiKey)
+              .setApplicationId(appId)
+              .setProjectId(projectId)
+              .setGcmSenderId(senderId)
+              .build();
+          FirebaseApp.initializeApp(a, opts);
+        }
+        FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+          if (!task.isSuccessful()) return;
+          String token = task.getResult();
+          if (token == null || token.isEmpty()) return;
+          a.getSharedPreferences("kp_fcm", Context.MODE_PRIVATE).edit().putString("token", token).apply();
+          if (a.web != null) {
+            a.web.evaluateJavascript("window.onFcmToken && window.onFcmToken('" + token.replace("'", "\\'") + "')", null);
+          }
+        });
+      } catch (Exception ignored) {}
+    }
+
+    @JavascriptInterface
+    public String getFcmToken() {
+      try { return a.getSharedPreferences("kp_fcm", Context.MODE_PRIVATE).getString("token", ""); }
+      catch (Exception e) { return ""; }
+    }
+
+    @JavascriptInterface
     public void notify(String title, String body, String tag) {
       if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
       NotificationManager nm = (NotificationManager) a.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -258,7 +302,6 @@ public class MainActivity extends Activity {
     super.onResume();
     if (web != null) web.onResume();
     setForegroundFlag(true);
-    startMonitorService();
     // ob vrnitvi v ospredje obvesti spletno aplikacijo, da osveži stanje
     if (web != null) web.evaluateJavascript("window.dispatchEvent(new Event('kp-resume'))", null);
   }

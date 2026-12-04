@@ -1,5 +1,5 @@
-/* Žig različice: 9e6e4a3c03 (sestavljeno z build-app.js) */
-window.KP_BUILD = '9e6e4a3c03';
+/* Žig različice: 3646d3c8ec (sestavljeno z build-app.js) */
+window.KP_BUILD = '3646d3c8ec';
 'use strict';
 /* =====================================================================
    PODATKI: naselja Občine Brežice, ustanove, privzete nastavitve
@@ -841,6 +841,7 @@ async function firebaseAdapter(){
   const base = `https://www.gstatic.com/firebasejs/${KPC.sdkVersion || '10.14.1'}/`;
   const [A, AU, F] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
   const app = A.initializeApp(KPC.firebase);
+  try { if (window.Android && typeof window.Android.setFirebaseConfig === 'function') window.Android.setFirebaseConfig(JSON.stringify(KPC.firebase || {})); } catch(e){}
   const auth = AU.getAuth(app);
   let db;
   try { db = F.initializeFirestore(app, KPC.offline === false ? {} : { localCache:F.persistentLocalCache({ tabManager:F.persistentMultipleTabManager() }) }); }
@@ -9731,6 +9732,26 @@ async function pushMonitorAuth(){
 // osveži token ob vrnitvi v ospredje
 window.addEventListener('kp-resume', () => { if (ME && isCrew()) pushMonitorAuth(); });
 setInterval(() => { if (ME && isCrew()) pushMonitorAuth(); }, 25 * 60 * 1000);
+
+/* ---------- FCM: posreduj konfiguracijo nativni plasti in shrani token ---------- */
+function pushFcmConfig(){
+  try {
+    if (window.Android && typeof window.Android.setFirebaseConfig === 'function' && typeof KPC !== 'undefined' && KPC.firebase) {
+      window.Android.setFirebaseConfig(JSON.stringify(KPC.firebase));
+    }
+  } catch(e){}
+}
+pushFcmConfig();
+window.addEventListener('kp-request-fcm-config', pushFcmConfig);
+window.onFcmToken = async (token) => {
+  try {
+    if (BACKEND !== 'firebase' || !ME || !DB) return;
+    const uid = (DB.auth && DB.auth.currentUser) ? DB.auth.currentUser.uid : null;
+    if (!uid || !token) return;
+    const prev = await DB.get('users/' + uid);
+    await DB.set('users/' + uid, Object.assign({}, prev || {}, { fcmToken: token, fcmUpdatedAt: new Date().toISOString() }));
+  } catch(e){ console.warn('onFcmToken save', e); }
+};
 
 /* ---------- Primeri (izmišljeni podatki) ---------- */
 async function seedDemo(pw, opts = {}){

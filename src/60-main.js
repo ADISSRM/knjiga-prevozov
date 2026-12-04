@@ -762,6 +762,26 @@ async function pushMonitorAuth(){
 window.addEventListener('kp-resume', () => { if (ME && isCrew()) pushMonitorAuth(); });
 setInterval(() => { if (ME && isCrew()) pushMonitorAuth(); }, 25 * 60 * 1000);
 
+/* ---------- FCM: posreduj konfiguracijo nativni plasti in shrani token ---------- */
+function pushFcmConfig(){
+  try {
+    if (window.Android && typeof window.Android.setFirebaseConfig === 'function' && typeof KPC !== 'undefined' && KPC.firebase) {
+      window.Android.setFirebaseConfig(JSON.stringify(KPC.firebase));
+    }
+  } catch(e){}
+}
+pushFcmConfig();
+window.addEventListener('kp-request-fcm-config', pushFcmConfig);
+window.onFcmToken = async (token) => {
+  try {
+    if (BACKEND !== 'firebase' || !ME || !DB) return;
+    const uid = (DB.auth && DB.auth.currentUser) ? DB.auth.currentUser.uid : null;
+    if (!uid || !token) return;
+    const prev = await DB.get('users/' + uid);
+    await DB.set('users/' + uid, Object.assign({}, prev || {}, { fcmToken: token, fcmUpdatedAt: new Date().toISOString() }));
+  } catch(e){ console.warn('onFcmToken save', e); }
+};
+
 /* ---------- Primeri (izmišljeni podatki) ---------- */
 async function seedDemo(pw, opts = {}){
   const today = todayStr(), tom = addDays(today, 1), d = n => addDays(today, n);

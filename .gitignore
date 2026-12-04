@@ -2,6 +2,8 @@ node_modules/
 .wrangler/
 dist-site/
 android/build/
+android/.gradle/
+android/app/build/
 android/assets/
 android/release.keystore
 .build-id
