@@ -3,6 +3,7 @@
 # Za objavo (GitHub Pages) je mapa web/ (gradnja: python3 build-prod.py → dist/).
 set -e
 cd "$(dirname "$0")"
+node build-app.js          # style.css, app.js in index.html iz src/ (brez ročnega sestavljanja)
 {
   cat src/00-head.html
   cat src/10-body.html

@@ -9,15 +9,24 @@ Interna PWA za iPhone in Android: dispečer (knjiga, pacienti in nalogi, razpore
 
 **Pred prvim pravim pacientom** potrebuješ odobritev vodstva in pooblaščenca za varstvo podatkov (glej NAVODILA.md, razdelek 0.2). Do takrat uporabljaj samo izmišljene podatke.
 
-## Spremembe v2_13 (december 2026): točnejši naslovi – register GURS lokalno in Addrova
+## Spremembe v2_14 (december 2026): priprava na predstavitev
+- **Storitev Addrova je odstranjena** (odločitev vodstva): iz aplikacije, iz preizkusov in iz navodil. Točke naslovov se iščejo po vrsti: ročna točka → `naslovi.json` → lokalni register GURS → OpenStreetMap (Nominatim) → središče naselja. `config.js` nima več bloka `addrova`; če ga imaš v svoji kopiji, ga lahko izbrišeš (aplikacija ga ne bere).
+- **Sestavljanje je ponovljivo:** `node build-app.js` iz `src/` sestavi `style.css`, `app.js` in `index.html` (s CSP). `bash build.sh` ga pokliče sam, `bash build-site.sh` pripravi `dist-site/`. Prej sta bila `app.js` in `style.css` sestavljena ročno, zato je objavljena stran lahko zaostajala za kodo.
+- **Preizkusi spet tečejo:** `node run.js` (prej se je ustavil zaradi manjkajoče datoteke `mock-addrova.js`, ki je ni več v uporabi). Popravljene so tudi poti do `src/` in do vzorcev `nalog-ocr-psm*.txt`.
+- **Primeri za predstavitev tudi v skupni bazi:** Nastavitve → Podatki → **Naloži primere** (skrbnik). Vpiše posadke, paciente in prevoze za danes in jutri, označene kot primeri; obstoječi vpisi ostanejo nedotaknjeni. V načinu Firebase se demo računi ne ustvarijo (račune za posadko ustvariš v konzoli).
+- **Gumb »nazaj« na Androidu** zdaj najprej zapre odprto okno in se vrne na prejšnji zaslon (prej je aplikacijo zaprl).
+- **Vrstica stanja:** »Brez povezave« in »Na voljo je nova različica — Osveži« (ime predpomnilnika se ob vsaki gradnji spremeni).
+- **Manjši prenos na telefonu:** za zaslon sta pripravljeni pomanjšani različici logotipov (`logos/nmp-mark.png` 26 KB namesto 539 KB, `logos/zd-band.png` 55 KB namesto 205 KB); polna ločljivost ostane za tisk.
+- `firestore.rules`: brez sprememb. Preizkusi: `node run.js` (120 preizkusov, vsi uspešni).
+
+## Spremembe v2_13 (december 2026): točnejši naslovi – register GURS lokalno
 Spremenjeno je **samo zaledje iskanja naslovov**. Zemljevid (ploščice OpenStreetMap), »Zemljevid dneva«, oznake, poti, plasti, upravljanje in videz, zapisi prevozov in Firebase so **nespremenjeni** (`56-map.js` in `style.css` sta enaka kot v v2_12_3, v `50-views.js` sta dodani samo kartici v Nastavitvah; zemljevid je lasten modul brez zunanjih knjižnic, **ne** knjižnica Leaflet, zato je nisem dodajal).
 - **Register naslovov GURS, lokalno (glavni vir):** Nastavitve → Naslovi in naselja → kartica »Register naslovov (GURS)«: naložiš datoteko registra (CSV ali GeoJSON; občina, naselje, ulica, hišna številka, dodatek, koordinate E/N v D96/TM), aplikacija jo pretvori v WGS84 in shrani v pomnilnik naprave (IndexedDB). Iskanje je lokalno (brez omrežja), brez šumnikov, točna hišna številka (tudi dodatek, npr. 15a) je prva; številke, ki je ni v registru, **ne ugiba** po sosednji. Za vse naprave: »Prenesi gurs.json« in naloži poleg `index.html`.
-- **Addrova (GURS prek spleta, neobvezno):** ključ v `config.js` (`addrova.key`) ali v aplikaciji (Nastavitve → Izračun). Addrova se vpraša samo za naslov, ki ga ni ne v naslovi.json ne v lokalnem registru; dobi **samo besedilo naslova**, nikoli med tipkanjem. Brez ključa se ne pokliče nikoli.
-- **Prednost virov:** ročno izbrana točka → naslovi.json → lokalni register GURS → Addrova → OpenStreetMap (Nominatim) → središče naselja. Ročno preverjene točke se nikoli ne prepišejo (tudi pri »Poišči vse znova«).
+- **Prednost virov:** ročno izbrana točka → naslovi.json → lokalni register GURS → OpenStreetMap (Nominatim) → središče naselja. Ročno preverjene točke se nikoli ne prepišejo (tudi pri »Poišči vse znova«).
 - **Pretvorba D96/TM (EPSG:3794) → WGS84 (EPSG:4326)** je preverjena z neodvisno Krügerjevo vrsto in numeričnim poldnevnikom (razlika < 1 mm na vsej Sloveniji).
 - **Cestni strežnik (OSRM) zanesljivejši, vmesnik enak:** odpovedan strežnik gre za 45 s na konec vrste, en sam strežnik se ob prehodni napaki poskusi znova, enaka pot se ne prenaša dvakrat, napaka »točka predaleč od ceste« je razumljiva. Lasten strežnik OSRM ostaja možnost za kasneje (NAVODILA 11.6).
-- **Kje podrobno:** NAVODILA.md razdelek **11.12**. `firestore.rules`: brez sprememb. **`config.js`: dodan blok `addrova`; ne prepiši svojega `config.js`, ampak vanj prepiši samo ta blok.**
-- Preizkusi: 126 + 261 v brskalniku + 7 + 25. **Nisem preizkusil** pravega strežnika Addrova in prave datoteke GURS (glej NAVODILA 14).
+- **Kje podrobno:** NAVODILA.md razdelek **11.12**. `firestore.rules`: brez sprememb. **`config.js`: brez novih nastavitev (blok `addrova` je odstranjen); svojega `config.js` ne prepiši.**
+- Preizkusi: 126 + 261 v brskalniku + 7 + 25. **Nisem preizkusil** prave datoteke GURS (glej NAVODILA 14).
 
 ## Spremembe v2_12_3 (december 2026): predaja pacientov ni več samodejna
 - **Razpored je spet tak, kot je bil pred predajo pacientov:** planer predaje nikoli ne izbere sam, zato posadke ne dobijo dodatnih vožnj za odvoz pacientov drugih posadk.

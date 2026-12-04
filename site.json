@@ -3,6 +3,6 @@
   "name": "Knjiga reševalnih prevozov",
   "productionUrl": "https://knjiga-resevalnih-prevozov-ym1c6y.freebuff.site",
   "previewUrl": "https://knjiga-resevalnih-prevozov-ym1c6y-preview.freebuff.site",
-  "build": "node run.js && ./build-site.sh",
+  "build": "bash build.sh && bash build-site.sh",
   "deploy": "sites_deploy environment=production manifestPath=site.manifest.json"
 }

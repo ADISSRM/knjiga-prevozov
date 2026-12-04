@@ -4,3 +4,5 @@ dist-site/
 android/build/
 android/assets/
 android/release.keystore
+.build-id
+artifacts/

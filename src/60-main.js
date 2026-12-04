@@ -44,10 +44,17 @@ function go(view, push = true){
     if (view === 'knjiga') ensureRange(`${UI.month.y}-${pad(UI.month.m + 1)}-01`, `${UI.month.y}-${pad(UI.month.m + 1)}-31`);
     if (view === 'nastavitve') loadRemoteUsers();
   }
-  if (push && !isCrew()){ try { if (location.hash !== '#' + view) history.replaceState(null, '', '#' + view); } catch(e){} }
+  if (push && !isCrew()){ try { if (location.hash !== '#' + view) history.pushState({ v:view }, '', '#' + view); } catch(e){} }
   render(); window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', () => { const v = (location.hash || '').slice(1); if (ME && isStaffRole() && STAFF_VIEWS.includes(v) && v !== UI.view) go(v, false); });
+/* Sistemski gumb »nazaj« (Android, brskalnik): najprej zapre odprto okno, nato se vrne na prejšnji
+   zaslon. Prej je aplikacijo takoj zaprl, ker se je zgodovina samo prepisovala (replaceState). */
+window.addEventListener('popstate', () => {
+  if (UI.modal){ UI.modal = null; renderModal(); if (ME && !isCrew()){ try { history.pushState({ v:UI.view }, '', '#' + UI.view); } catch(e){} } return; }
+  const v = (location.hash || '').slice(1);
+  if (ME && isStaffRole() && STAFF_VIEWS.includes(v) && v !== UI.view) go(v, false);
+});
 
 /* ---------- Izvedba akcij ---------- */
 const dutyList = date => (S.duty[date] = S.duty[date] || []);
@@ -396,6 +403,14 @@ document.addEventListener('click', async e => {
         SY.snap = {}; loadAddr(); PLAN_CACHE.clear(); rev++; audit('podatki.uvoz', { verzija:o.version || 1 }); await flush().catch(() => {}); toast('Podatki uvoženi'); rerender();
       } catch(err){ toast('Uvoz ni uspel: datoteka ni veljavna kopija'); } break; }
     case 'rmDemo': removeDemo(); rerender(); toast('Primeri odstranjeni'); break;
+    case 'loadDemo': {
+      if (!isAdmin()) break;
+      if (hasDemo()){ toast('Primeri so že naloženi. Najprej jih odstrani, če jih želiš znova.'); break; }
+      el.disabled = true;
+      await seedDemo(null, { users: BACKEND !== 'firebase' });   // v skupni bazi računov ne ustvarjamo (prijava gre prek Firebase)
+      save(); rerender();
+      toast(BACKEND === 'firebase' ? 'Primeri naloženi. Račune za posadko ustvari v Firebase konzoli.' : 'Primeri naloženi: pacienti, posadke in prevozi za danes in jutri');
+      break; }
     case 'wipe': {
       if (BACKEND === 'firebase' || !isAdmin()) break;
       if (el.dataset.arm){ DB.wipe(); const keep = S.settings; S = defaultState(); S.settings = keep; SY.snap = {}; PLAN_CACHE.clear(); rev++; save(); rerender(); toast('Podatki izbrisani'); }
@@ -727,19 +742,24 @@ function applyTheme(force){
 }
 
 /* ---------- Primeri (izmišljeni podatki) ---------- */
-async function seedDemo(pw){
+async function seedDemo(pw, opts = {}){
   const today = todayStr(), tom = addDays(today, 1), d = n => addDays(today, n);
   const names = [['Matej V.','redna'],['Tina R.','redna'],['Luka B.','NN'],['Nina S.','redna'],['Boštjan Z.','redna'],['Maja T.','NN']];
-  S.staff = names.map(([name, team]) => ({ id:uid(), name, team, demo:true, userId:'' }));
+  // obstoječi zaposleni ostanejo: imena primerov se dodajo samo, če jih še ni
+  names.forEach(([name, team]) => { if (!S.staff.some(s => norm(s.name) === norm(name))) S.staff.push({ id:uid(), name, team, demo:true, userId:'' }); });
   const st = n => S.staff.find(s => s.name === n);
-  // demo računi posadke (isto geslo kot skrbnik; odstranijo se z "Odstrani vse primere")
-  for (const [un, nm, role, staff] of [['voznik.demo', 'Matej V. (demo)', 'voznik', 'Matej V.'], ['spremljevalec.demo', 'Nina S. (demo)', 'spremljevalec', 'Nina S.'], ['voznik2.demo', 'Boštjan Z. (demo)', 'voznik', 'Boštjan Z.']]){
-    const u = await makeUser(un, nm, role, pw, { staffId:st(staff).id, demo:true }); USERS.push(u); st(staff).userId = u.id;
+  // demo računi posadke (isto geslo kot skrbnik; odstranijo se z "Odstrani vse primere"); v skupni bazi jih ne ustvarjamo
+  if (opts.users !== false){
+    for (const [un, nm, role, staff] of [['voznik.demo', 'Matej V. (demo)', 'voznik', 'Matej V.'], ['spremljevalec.demo', 'Nina S. (demo)', 'spremljevalec', 'Nina S.'], ['voznik2.demo', 'Boštjan Z. (demo)', 'voznik', 'Boštjan Z.']]){
+      const u = await makeUser(un, nm, role, pw, { staffId:st(staff).id, demo:true }); USERS.push(u); st(staff).userId = u.id;
+    }
+    saveUsers();
   }
-  saveUsers();
   const mkDuty = (n, role, team) => ({ id:uid(), name:n, staffId:st(n).id, team:team || st(n).team, role:role || 'voznik', from:'', to:'', ot:0, vehicleId:'', demo:true });
-  S.duty[today] = isStandby(today) ? [mkDuty('Matej V.', 'voznik', 'pripravljenost'), mkDuty('Nina S.', 'spremljevalec', 'pripravljenost')] : [mkDuty('Matej V.'), mkDuty('Boštjan Z.'), mkDuty('Maja T.')];
-  S.duty[tom] = isStandby(tom) ? [mkDuty('Tina R.', 'voznik', 'pripravljenost'), mkDuty('Nina S.', 'spremljevalec', 'pripravljenost')] : [{ ...mkDuty('Matej V.'), from:'05:30' }, mkDuty('Tina R.'), mkDuty('Luka B.'), mkDuty('Nina S.', 'spremljevalec')];
+  // obstoječa posadka na dan se ne izbriše: primeri se dodajo, imena, ki so že na seznamu, se preskočijo
+  const putDuty = (date, list) => { const cur = S.duty[date] || []; S.duty[date] = [...cur, ...list.filter(x => !cur.some(y => norm(y.name) === norm(x.name)))]; };
+  putDuty(today, isStandby(today) ? [mkDuty('Matej V.', 'voznik', 'pripravljenost'), mkDuty('Nina S.', 'spremljevalec', 'pripravljenost')] : [mkDuty('Matej V.'), mkDuty('Boštjan Z.'), mkDuty('Maja T.')]);
+  putDuty(tom, isStandby(tom) ? [mkDuty('Tina R.', 'voznik', 'pripravljenost'), mkDuty('Nina S.', 'spremljevalec', 'pripravljenost')] : [{ ...mkDuty('Matej V.'), from:'05:30' }, mkDuty('Tina R.'), mkDuty('Luka B.'), mkDuty('Nina S.', 'spremljevalec')]);
   // pacienti in nalogi (različna stanja, da se vidijo opozorila)
   const nl = (vrsta, od, do_, extra = {}) => ({ ...blankNalog(vrsta, od), veljaDo:do_, auto:false, stevilka:'DEMO-' + Math.floor(1000 + Math.random() * 9000), narocnik:'ZD Brežice (osebni zdravnik)', zdravnik:'dr. Primer Vzorec', razlog:'Dializa', od:'', do:'Dializni center Krško', ...extra });
   const pt = (name, addr, phone, mode, dia, naloge) => { const p = blankPatient({ name, addr, phone, mode, dt:dia ? { t:diaTermOf(dia), d:dia === 'D3' ? [2, 4, 6] : [1, 3, 5] } : null, color:nextColor(), demo:true, naloge:naloge.map(n => ({ ...n, od:n.od || addr })) }); S.patients.push(p); return p; };
@@ -753,7 +773,12 @@ async function seedDemo(pw){
   pt('Marija Vzorec', 'Čatež ob Savi 12', '031 000 102', 'sede', '', [nl('enkratna', tom, tom, { razlog:'Specialistični pregled', do:'UKC Ljubljana' })]);
   pt('Franc Zgled', 'Cesta prvih borcev 14, Brežice', '031 000 103', 'leze', '', [nl('zdravljenje', d(-10), d(20), { razlog:'Obsevanje', do:'Onkološki inštitut Ljubljana' })]);
   pt('Slavka Zgled', 'Artiče 21', '031 000 108', 'sede', '', []);
-  const put = (date, list) => { const a = ensureDay(date); list.forEach((x, i) => { const p = S.patients.find(q => q.name === x.name); Object.assign(a[i], { ...blankRide(), mode:'sede', ...x, demo:true, patientId:p ? p.id : '', nalogId:p && activeNalog(p, date) ? activeNalog(p, date).id : '' }); }); };
+  // primeri se vpišejo v prosta mesta: obstoječi vpisi ostanejo nedotaknjeni
+  const put = (date, list) => {
+    let a = ensureDay(date), free = a.filter(r => !isFilled(r));
+    while (free.length < list.length){ addSlots(date, 5); a = ensureDay(date); free = a.filter(r => !isFilled(r)); }
+    list.forEach((x, i) => { const p = S.patients.find(q => q.name === x.name); Object.assign(free[i], { ...blankRide(), mode:'sede', ...x, demo:true, patientId:p ? p.id : '', nalogId:p && activeNalog(p, date) ? activeNalog(p, date).id : '' }); });
+  };
   put(tom, [
     { name:'Ivan Primer', time:'08:30', from:'Dobova 25', to:'UKC Ljubljana', phone:'031 000 101' },
     { name:'Marija Vzorec', time:'08:45', from:'Čatež ob Savi 12', to:'UKC Ljubljana', phone:'031 000 102' },

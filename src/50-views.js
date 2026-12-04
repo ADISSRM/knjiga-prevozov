@@ -48,7 +48,9 @@ const TITLES = {
 };
 
 /* ---------- Logotipi: datoteka iz mape logos/, ali naložen v Nastavitve → Logotipi; sicer samo besedilo ---------- */
-const LOGOS = { zd:{ label:'ZD Brežice', file:'logos/zd-brezice.png' }, nmp:{ label:'NMP', file:'logos/nmp.png' } };
+/* Za zaslon sta pripravljeni pomanjšani različici (ostaneta ostri tudi na zaslonih z gostoto 2–3×),
+   polna ločljivost ostane za tisk in za zamenjavo v Nastavitve → Logotipi. */
+const LOGOS = { zd:{ label:'ZD Brežice', file:'logos/zd-band.png' }, nmp:{ label:'NMP', file:'logos/nmp-mark.png' } };
 const logoSrc = k => store.get('kp.logo.' + k) || LOGOS[k].file;   // če datoteke ni, se prikaže besedilo (glej poslušalec napake spodaj)
 const logoItem = k => { const src = logoSrc(k), l = LOGOS[k]; return `<span class="logoitem" data-logo="${k}">${src ? `<img src="${esc(src)}" alt="${esc(l.label)}">` : ''}<span class="lf" ${src ? 'hidden' : ''}>${esc(l.label)}</span></span>`; };
 const logoBar = cls => `<div class="logobar ${cls || ''}">${logoItem('zd')}<i></i>${logoItem('nmp')}</div>`;
