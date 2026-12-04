@@ -1,3 +1,6 @@
 node_modules/
 .wrangler/
 dist-site/
+android/build/
+android/assets/
+android/release.keystore
