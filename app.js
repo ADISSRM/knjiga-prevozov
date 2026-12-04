@@ -1,5 +1,5 @@
-/* Žig različice: 3646d3c8ec (sestavljeno z build-app.js) */
-window.KP_BUILD = '3646d3c8ec';
+/* Žig različice: be4a602333 (sestavljeno z build-app.js) */
+window.KP_BUILD = 'be4a602333';
 'use strict';
 /* =====================================================================
    PODATKI: naselja Občine Brežice, ustanove, privzete nastavitve
@@ -7110,6 +7110,8 @@ function publishState(date){
 }
 async function publishDay(date){
   if (!can('publish')) return { ok:false, msg:'Nimaš pravice za objavo.' };
+  // Počisti predpomnilnik razporeda, da se spremembe (npr. izbrisani prevozi) upoštevajo
+  if (typeof PLAN_CACHE !== 'undefined') PLAN_CACHE.clear();
   // pred objavo počakaj na cestne podatke (prvi izračun jih samo zahteva), da so objavljeni časi izračunani po dejanskih cestah
   computePlan(date); try { await ROUTE.settle(); } catch(e){}
   const plan = computePlan(date), at = new Date().toISOString();

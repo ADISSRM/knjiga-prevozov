@@ -149,6 +149,8 @@ function publishState(date){
 }
 async function publishDay(date){
   if (!can('publish')) return { ok:false, msg:'Nimaš pravice za objavo.' };
+  // Počisti predpomnilnik razporeda, da se spremembe (npr. izbrisani prevozi) upoštevajo
+  if (typeof PLAN_CACHE !== 'undefined') PLAN_CACHE.clear();
   // pred objavo počakaj na cestne podatke (prvi izračun jih samo zahteva), da so objavljeni časi izračunani po dejanskih cestah
   computePlan(date); try { await ROUTE.settle(); } catch(e){}
   const plan = computePlan(date), at = new Date().toISOString();
