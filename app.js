@@ -329,6 +329,7 @@ const PERM = {
   voznik:['crew'],
   spremljevalec:['crew']
 };
+
 /* =====================================================================
    JEDRO: pomočniki, datumi, shramba, uporabniki, geokodiranje, predlogi naslovov
    ===================================================================== */
@@ -723,6 +724,7 @@ function learnAddress(text){
   if ((g.kind === 'naselje' || g.kind === 'mesto') && norm(t) === norm(g.label)) return;
   S.addrBook.push({ t, s:g.naselje || '' }); if (S.addrBook.length > 3000) S.addrBook.shift();
 }
+
 /* =====================================================================
    PODATKOVNI SLOJ
    Dva načina, ista pot v kodi:
@@ -1087,6 +1089,7 @@ function audit(action, detail = {}){
   DB.add('audit', e).catch(() => {});
 }
 const initials = n => String(n || '').trim().split(/\s+/).map(w => (w[0] || '').toUpperCase()).join('.').slice(0, 5);
+
 /* =====================================================================
    NASLOVI → TOČKE (brezplačno): ulica in hišna številka iz OpenStreetMap (Nominatim)
    Zakaj: kilometrina OD → DO je točna le, če je točka naslova pravi naslov in ne središče naselja. Za ustanove in klinike so koordinate
@@ -1522,6 +1525,7 @@ const PGEO = (() => {
   const api = { items, missing, info, run, clear, kick, tried, onUpdate:null };
   return api;
 })();
+
 /* =====================================================================
    CESTNO USMERJANJE: pravi cestni podatki iz OpenStreetMap (OSRM)
    Razdalja in trajanje vožnje po dejanskem cestnem omrežju (ne zračna črta). Planer (40-planner.js) bere podatke
@@ -1808,6 +1812,7 @@ const ROUTE = (() => {
   Object.assign(R, { enabled, routable, key, leg, lookup, exact, init, settle, flush, warm, warmPoints, exportShared, setShared, path, pathCached, test, clear, forget, info, snapFar:p => snapFar.get(key(p)) || 0, fetchMatrix, persist, retry:() => { coolUntil = 0; backoff = 0; if (pending.size) flush(); } });
   return R;
 })();
+
 /* =====================================================================
    NATANČNA KILOMETRINA: Google Maps Platform (Routes API, računanje poti OD → DO)
    Za vsak prevoz se razdalja OD → DO izračuna z Googlom (cestna razdalja po najboljši poti za osebni avto, kot v Google Zemljevidih).
@@ -2087,6 +2092,7 @@ const KM = (() => {
   }
   return { onUpdate:null, fresh, info, ensure, schedule, refix, day, setManual, month, csv, fmtKm, SRC, r1, engine, can, auto:autoOn, queued };
 })();
+
 /* =====================================================================
    RAZPORED: dnevne knjige, dializa, parjenje voznikov in vozil, združevanje in vrstni red prevozov
    Razdalje in časi vožnje: PRAVI CESTNI PODATKI (OpenStreetMap / OSRM, glej 38-routing.js). Samo če jih ni (strežnik se nalaga ali ni
@@ -3165,6 +3171,7 @@ function planText(date){
   lines.push('', p.totals.waitLegs ? 'Opomba: nekateri časi so ocena (cestni podatki se nalagajo ali niso dosegljivi).' : (p.totals.realLegs ? 'Časi in razdalje: po cestah (OpenStreetMap).' : 'Časi so ocena.'));
   return lines.join('\n');
 }
+
 /* =====================================================================
    PACIENTI IN NALOGI ZA PREVOZ
    Baza pacientov (shranjena enkrat, nato se izbere), nalogi: letni, mesečni, enkratni, za čas zdravljenja.
@@ -3336,6 +3343,7 @@ function removePatient(id){
 }
 const lastOpened = {};
 function logPatientOpen(id){ const t = Date.now(); if (lastOpened[id] && t - lastOpened[id] < 300000) return; lastOpened[id] = t; const p = patientById(id); audit('pacient.ogled', { id, kdo:p ? initials(p.name) : '' }); }
+
 /* =====================================================================
    SKENIRANJE NALOGA ZA PREVOZ (Obr. NLG/05) → samodejno izpolnjevanje podatkov pacienta in naloga
    Tri poti do besedila (vse na napravi, brez pošiljanja slike nikamor):
@@ -3805,6 +3813,7 @@ const NSCAN = (() => {
 
   return { parse, matchPatient, apply, pdfImages, prepare, ocr, ocrSession, ocrClose, ocrAbort, ocrLimits:OCR_T, stageLabel, ocrEnabled, cloudOn, ocrCfg, lines, zzzsIn, dates, title, fixDigits, toCanvas, enhance, toBlob };
 })();
+
 /* =====================================================================
    TISK DOPOLNIL NA OBRAZEC »NALOG ZA PREVOZ« (Obr. NLG/05)
    Papirnati nalog ima na sprednji strani polja 1–13 (izpolni zdravnik) in tabelo PREVOZI; hrbtna stran je nadaljevanje tabele.
@@ -3972,6 +3981,7 @@ const NP = (() => {
   return { COLS, PAGES, SHEET, FIELDS, DEF, cfg, loc, crewOf, defaults, entryFor, ridesFor, nextRow, fitPt, pageHTML, guideHTML, rowHTML, layout, groupLabel, printGroup, printCalib, calibHTML,
     fmtDate, fmtKm, fmtMoney, hm, SAMPLE };
 })();
+
 /* =====================================================================
    TISK KNJIGE ZA CEL MESEC (na koncu meseca): kot papirna knjiga, pripravljena za vezavo
    Naslovnica → kazalo → vsak dan v obliki obrazca OBR REŠ 08 (prevozi 1–10, 11–24, posadke po vozilih, posebnosti) → mesečni povzetek.
@@ -4166,7 +4176,7 @@ const BOOK = (() => {
     '#printArea th,#printArea td{border:1px solid #888;padding:2px 5px;text-align:left;vertical-align:top;color:#000;background:#fff}',
     '#printArea th{background:#e8e8e8} #printArea tr.p-cancel td{background:#fde2e2;color:#b00020} #printArea td.num,#printArea th.num{text-align:right}',
     '.pd-head{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:8px}',
-    '.pd-logos{display:flex;gap:8px;align-items:center;min-height:34px} .pd-logos img{max-height:34px;width:auto} .pd-logos i{display:none}',
+    '.pd-logos{display:flex;gap:14px;align-items:center;min-height:44px} .pd-logos .logoitem img{height:auto;width:auto} .pd-logos .logoitem[data-logo="zd"] img{max-height:44px} .pd-logos .logoitem[data-logo="nmp"] img{max-height:38px} .pd-logos i{display:block;width:1px;height:30px;background:#000}',
     '.pd-title{display:flex;flex-direction:column;text-align:center} .pd-title b{font-size:15px;letter-spacing:.04em} .pd-title span{font-size:11px}',
     '.pd-date{text-align:right;line-height:1.5} .pd-date b{font-size:13px} .pd-pg{font-size:10px;color:#444}',
     '.pd-veh{margin:0 0 6px;font-size:12px}',
@@ -4184,7 +4194,7 @@ const BOOK = (() => {
     '.pb-foot{position:absolute;bottom:6mm;display:flex;justify-content:space-between;font-size:9.5px;color:#444;border-top:1px solid #999;padding-top:2px}',
     '.pb-odd .pb-foot{left:calc(9mm + var(--gut));right:9mm} .pb-even .pb-foot{left:9mm;right:calc(9mm + var(--gut))}',
     '.pb-cover{text-align:center;margin-top:55mm} .pb-cover h1{font-size:26px;letter-spacing:.04em;margin:26px 0 6px} .pb-cover h2{font-size:34px;text-transform:capitalize;margin:0 0 22px} .pb-cover p{margin:4px 0;font-size:13px}',
-    '.pb-cover .pb-big{font-size:64px;font-weight:700;margin:26px 0 0;line-height:1} .pb-cover .pd-logos img{max-height:56px} .pb-cover .pd-logos{justify-content:center}',
+    '.pb-cover .pb-big{font-size:64px;font-weight:700;margin:26px 0 0;line-height:1} .pb-cover .pd-logos .logoitem[data-logo="zd"] img{max-height:64px} .pb-cover .pd-logos .logoitem[data-logo="nmp"] img{max-height:56px} .pb-cover .pd-logos{justify-content:center}',
     '.pb-index td,.pb-sum td{height:auto;padding:2px 6px} .pb-index td.num,.pb-sum td.num,.pb-index th.num,.pb-sum th.num{text-align:right}',
     '.pd-empty-day{font-size:14px;margin:22px 0;color:#444}',
     '.pd-by{font-size:9px;color:#333;margin-top:1px} .pd-chk{color:#b45309} .pd-ruled{margin-top:6px} .pd-ln{height:22px;border-bottom:1px solid #999}',
@@ -4247,6 +4257,7 @@ const BOOK = (() => {
   }
   return { DEF, opts, build, print, printFrame, openTab, doc, css, hooks, load, store, dayData, dayPages, monthReady, P1, P2, CONT };
 })();
+
 /* =====================================================================
    SKENIRANJE STRANI PAPIRNE KNJIGE (fotografija strani → prevozi v dnevu)
    Pot: fotografija → poravnava (zasuk) in izboljšava kontrasta → razpoznava besed (OCR, izolirani okvir ocr/ocr.html; vrne besede z okvirji in zanesljivostjo)
@@ -5006,6 +5017,7 @@ const BSCAN = (() => {
 
   return { parse, cleanWords, cellOf, ed, sim, simNS, simName, ocrNorm, parseTime, placeSuggest, patientSuggest, vocab, chkText, FIELD_LABEL, LV, headKey, tsvWords, fromOcr, skewAngle, rotated, binarize, loadPages, preparePage, cropRow, cropCard, inkOf, markCard, run, warm, cancel, hooks, photoUrl, MAX_SIDE };
 })();
+
 /* =====================================================================
    ZASLONI
    ===================================================================== */
@@ -5905,6 +5917,7 @@ if (typeof document !== 'undefined' && document.addEventListener){
     try { const txt = await f.text(), ta = document.querySelector('[data-role=stlist]'); if (ta){ ta.value = (ta.value ? ta.value.replace(/\s+$/, '') + '\n' : '') + txt; stPreview(); } } catch (err) { toast('Datoteke ni mogoče prebrati.'); }
   });
 }
+
 /* v2_12: zaslon za predajo pacientov, obremenitev posadk, izmene, ročni popravek z oceno in obveščanje pacientov o uri pripravljenosti. */
 
 /* ---------- Nastavitve: izmene (Sa, SaD4, D1, D2, D3) ---------- */
@@ -6031,6 +6044,7 @@ function pgeoCard(){
     <div class="row"><button type="button" class="btn sm primary" data-act="pgeoRun" ${inf.running || !ready ? 'disabled' : ''}>${inf.running ? 'Iščem … ' + inf.done + '/' + inf.total : 'Poišči manjkajoče točke'}</button><button type="button" class="btn sm" data-act="pgeoRun" data-force="1" ${inf.running || !ready ? 'disabled' : ''}>Poišči vse znova</button>${ready ? '' : '<span class="hint">Iskanje naslovov je izklopljeno (Nastavitve → Izračun).</span>'}${inf.err ? `<span class="hint">${esc(inf.err)}</span>` : ''}</div>
     <details class="sect"><summary><h3>Seznam točk</h3></summary><div class="tablewrap"><table class="edtable"><thead><tr><th>Ustanova</th><th>Iskano</th><th>Stanje</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></details></div>`;
 }
+
 /* =====================================================================
    ZASLONI 2: pacienti in nalogi, živo stanje, aplikacija posadke, pravila, uporabniki, varnost, logotipi, podatki, predogled
    ===================================================================== */
@@ -6532,6 +6546,7 @@ function printDay(date){
   audit('knjiga.tisk', { dan:date });
   window.print();
 }
+
 /* =====================================================================
    VMESNIK: skeniranje naloga (pregled prebranega) in tisk dopolnil na nalog; nastavitve tiska
    ===================================================================== */
@@ -6763,6 +6778,7 @@ function nsErrHTML(m){
   return `<div class="banner" style="background:var(--warn-soft);color:var(--warn)"><span>${IC.info}</span><div>${esc(m.err)}
     <div class="row" style="gap:6px;margin-top:8px">${m.png && m.step === 'in' ? '<button type="button" class="btn sm" data-act="nsRetry">Poskusi znova</button><button type="button" class="btn sm primary" data-act="nsManual">Vnesi ročno ob sliki</button>' : ''}${m.rep ? '<button type="button" class="btn sm" data-act="nsReport">Kopiraj poročilo o napaki</button>' : ''}</div></div></div>`;
 }
+
 /* ============================================================================
    HITRI VNOS IN PONAVLJANJE: dispečerjev žargon v prevoz, kopiranje prevozov z drugega dne, ponovitev prevoza za naslednje dni
    Dispečer na papirju piše kratko (»Novak, Dobova 25, OI LJ, 8:00«). Hitri vnos razbere ime, naslov OD, cilj DO, uro in način;
@@ -6934,6 +6950,7 @@ function repeatRide(date, rideId, how){
   if (done.length) save();
   return { n:done.length, dates:done, tried:dates.length };
 }
+
 /* =====================================================================
    OBJAVA RAZPOREDA, STATUSI PREVOZOV (dispečer) IN APLIKACIJA ZA POSADKE (voznik, spremljevalec)
    Tok: dispečer "Objavi razpored" → crew/{datum}_{uid} (vsak član posadke vidi samo svoj razpored) in runs/{datum}_{vozilo}.
@@ -7224,6 +7241,7 @@ async function sendStatus(date, rideId, status, opts = {}){
   catch(err){ console.error(err); toast('Pošiljanje ni uspelo. Poskusi znova.'); return false; }
 }
 const navUrl = addr => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent((addr || '') + ', Slovenija');
+
 /* ============================================================================
    INTERAKTIVNI ZEMLJEVID (brez zunanjih knjižnic)
    - povleci (miška / prst), povečaj (kolešček, dvojni klik ali dotik, dva prsta, gumba +/−, tipke), cela pot, čez cel zaslon
@@ -7533,6 +7551,7 @@ const MAP = (() => {
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && M.full){ const m = [...M.inst].find(x => x.key === M.full); const b = m && m.el.querySelector('[data-mc="full"]'); if (b) b.click(); } });
   return Object.assign(M, { html, mountAll, update, focus, cfg, tilesOn, px, ll });
 })();
+
 /* =====================================================================
    VMESNIK: tisk knjige za mesec (pogovorno okno) in skeniranje strani papirne knjige (pregled z označbami nejasnega)
    ===================================================================== */
@@ -8044,6 +8063,7 @@ if (typeof document !== 'undefined' && document.addEventListener){
     else if (b === 'date'){ m.date = t.value; m.dateTouched = true; m.dateSrc = 'user'; if (!m.doneTouched) { m.done = bsDateOk(m.date) && m.date < todayStr(); const cb = document.querySelector('[data-bs=done]'); if (cb) cb.checked = m.done; } bsPaintDate(m); }
   });
 }
+
 /* v2_12_1: točka reševalne postaje, ustanove ali klinike: izbira na zemljevidu in iskanje po naslovu (Nastavitve → Klinike).
    Ročna točka ima vedno prednost pred točko iz OpenStreetMap in pred vgrajeno približno točko in se nikoli ne prepiše.
    Vgrajena ustanova (npr. SB Novo mesto) in postaja: točka se shrani v S.placeGeo (natančnost »rocno«). Lastna ustanova ali klinika: v njen vpis (lat, lon). */
@@ -8315,6 +8335,7 @@ function addrFileCard(){
     <div class="row"><input type="file" id="addrJsonFile" accept=".json,application/json,.csv,text/csv,text/plain" style="max-width:320px" aria-label="Naloži naslovi.json"><button type="button" class="btn sm" data-act="exportAddr">Prenesi naslovi.json</button></div>
     ${msg ? `<p class="hint" style="margin:0" role="status"><span class="chip ${msg.err ? 'bad' : msg.warn ? 'warn' : 'ok'}">${msg.err ? 'napaka' : 'uvoz'}</span> ${esc(msg.t)}</p>` : ''}</div>`;
 }
+
 /* =====================================================================
    v2_13: UKAZ ZA NASLOVE = GURS REGISTER NASLOVOV (lokalni indeks)
    Zakaj: točka hišnega naslova iz uradnega registra (GURS, Register naslovov, CC BY 4.0) je natančnejša od središča naselja ali
@@ -8901,6 +8922,7 @@ async function importGursFile(f){
   UI.gursMsg = { t:m, warn:!r.kept }; toast('Register naslovov uvožen'); rerender();
 }
 const looksGurs = head => /HS_STEVILKA|NASELJE_NAZIV|OBCINA_NAZIV|ULICA_NAZIV|GURS Register naslovov/i.test(String(head || ''));
+
 /* =====================================================================
    DOGODKI, PRIJAVA, ZAČETNI PODATKI, ZAGON
    ===================================================================== */
@@ -8908,7 +8930,13 @@ let CREWS_PIN = [];
 const isStaffRole = () => !!(ME && (ME.role === 'skrbnik' || ME.role === 'dispecer'));
 const STAFF_VIEWS = ['knjiga', 'dan', 'dispecer', 'zivo', 'pacienti', 'posebnosti', 'nastavitve'];
 const logoInner = () => `${logoItem('zd')}<i></i>${logoItem('nmp')}`;
-function fillLogos(){ ['authLogos', 'railLogos', 'crewLogos'].forEach(id => { const el = $('#' + id); if (el) el.innerHTML = logoInner(); }); }
+/* Pas na prijavi in na vrhu vsake strani na telefonu ima oba logotipa; v stranski vrstici je ZD
+   čez širino pasu, znak NMP pa stoji ob imenu aplikacije. */
+function fillLogos(){
+  ['authLogos', 'pageLogos'].forEach(id => { const el = $('#' + id); if (el) el.innerHTML = logoInner(); });
+  const rail = $('#railLogos'); if (rail) rail.innerHTML = logoItem('zd');
+  ['railNmp', 'authNmp'].forEach(id => { const el = $('#' + id); if (el) el.innerHTML = logoItem('nmp'); });
+}
 
 function render(){
   if (!ME) return;
@@ -9593,7 +9621,6 @@ async function login(u){
   lastActivity = Date.now();
   $('#auth').hidden = true; $('#app').hidden = false;
   document.body.dataset.role = ME.role; $('#app').classList.toggle('crewmode', isCrew());
-  $('#crewLogos').hidden = !isCrew();
   $('#uName').textContent = ME.name; updateUserRoleLabel(); $('#avatar').textContent = (ME.name || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
   fillLogos();
   const d = new Date(); UI.month = { y:d.getFullYear(), m:d.getMonth() };

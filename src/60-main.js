@@ -5,7 +5,13 @@ let CREWS_PIN = [];
 const isStaffRole = () => !!(ME && (ME.role === 'skrbnik' || ME.role === 'dispecer'));
 const STAFF_VIEWS = ['knjiga', 'dan', 'dispecer', 'zivo', 'pacienti', 'posebnosti', 'nastavitve'];
 const logoInner = () => `${logoItem('zd')}<i></i>${logoItem('nmp')}`;
-function fillLogos(){ ['authLogos', 'railLogos', 'crewLogos'].forEach(id => { const el = $('#' + id); if (el) el.innerHTML = logoInner(); }); }
+/* Pas na prijavi in na vrhu vsake strani na telefonu ima oba logotipa; v stranski vrstici je ZD
+   čez širino pasu, znak NMP pa stoji ob imenu aplikacije. */
+function fillLogos(){
+  ['authLogos', 'pageLogos'].forEach(id => { const el = $('#' + id); if (el) el.innerHTML = logoInner(); });
+  const rail = $('#railLogos'); if (rail) rail.innerHTML = logoItem('zd');
+  ['railNmp', 'authNmp'].forEach(id => { const el = $('#' + id); if (el) el.innerHTML = logoItem('nmp'); });
+}
 
 function render(){
   if (!ME) return;
@@ -690,7 +696,6 @@ async function login(u){
   lastActivity = Date.now();
   $('#auth').hidden = true; $('#app').hidden = false;
   document.body.dataset.role = ME.role; $('#app').classList.toggle('crewmode', isCrew());
-  $('#crewLogos').hidden = !isCrew();
   $('#uName').textContent = ME.name; updateUserRoleLabel(); $('#avatar').textContent = (ME.name || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
   fillLogos();
   const d = new Date(); UI.month = { y:d.getFullYear(), m:d.getMonth() };

@@ -140,15 +140,13 @@ textarea{resize:vertical;min-height:70px}
 .empty-state{border:1.5px dashed var(--line-2);border-radius:14px;padding:26px;text-align:center;color:var(--ink-2)}
 
 /* ---------- Auth ---------- */
-.auth{min-height:100dvh;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);background:var(--bg)}
+.auth{min-height:100dvh;display:flex;flex-direction:column;background:var(--bg)}
+.auth-cols{flex:1;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);min-height:0}
 .auth-art{background:var(--rail);color:var(--rail-ink);padding:clamp(28px,5vw,64px);padding-left:max(clamp(28px,5vw,64px),env(safe-area-inset-left,0px));display:flex;flex-direction:column;justify-content:space-between;gap:30px;position:relative;overflow:hidden}
 .auth-art h1{font-size:clamp(34px,5vw,60px);font-weight:800;line-height:.98;max-width:11ch}
 .auth-art p{color:var(--rail-dim);max-width:44ch;margin:14px 0 0}
 .auth-art svg.route{position:absolute;right:clamp(16px,4vw,48px);top:clamp(110px,18vh,190px);width:min(520px,86%);opacity:.95;pointer-events:none}
 .auth-art .brand{padding:0}
-.auth-art .logobar{align-self:flex-start;opacity:.95}
-.auth-art .logobar i{background:rgba(255,255,255,.25)}
-.auth-art .logoitem .lf{color:rgba(255,255,255,.85)}
 .auth-form{display:flex;align-items:center;justify-content:center;padding:28px;padding-right:max(28px,env(safe-area-inset-right,0px))}
 .auth-card{width:min(400px,100%);display:flex;flex-direction:column;gap:14px}
 .auth-card h2{font-size:26px;font-weight:800}
@@ -449,7 +447,7 @@ td.nums{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
   .tabbar button svg{width:21px;height:21px}
   .tabbar button[aria-current="page"]{color:#fff;background:var(--rail-line)}
   .tabbar button[aria-current="page"] svg{color:var(--accent)}
-  .auth{grid-template-columns:minmax(0,1fr)}
+  .auth-cols{grid-template-columns:minmax(0,1fr)}
   .auth-art{min-height:230px;padding-block:24px}
   .auth-art h1{max-width:none;font-size:34px}
   .auth-art svg.route{opacity:.3;top:70px}
@@ -510,16 +508,38 @@ td.nums{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 li.w-bend::marker{color:var(--accent)} li.w-bad::marker{color:var(--bad)}
 .dotbadge{position:absolute;top:5px;right:calc(50% - 16px);width:8px;height:8px;border-radius:50%;background:var(--accent)}
 
-/* ---------- V2: logotipi ---------- */
-.logobar{display:flex;align-items:center;gap:12px;background:transparent;border:0;border-radius:0;padding:0;min-height:auto;align-self:flex-start;max-width:100%;flex-wrap:wrap;opacity:.85}
-.logobar i{width:1px;align-self:stretch;background:var(--line-2);opacity:.6}
+/* ---------- V2: logotipi ----------
+   Pas z logotipoma je VEDNO svetel, tudi v temni temi: logotip ZD Brežice ima temno besedilo,
+   zato bi bil na temni podlagi neberljiv. Znak NMP je okrogel in stoji na obeh podlagah. */
+.logobar{display:flex;align-items:center;justify-content:center;gap:14px;background:#fff;border:0;border-radius:0;padding:0;min-height:auto;max-width:100%;flex-wrap:wrap;color:#0D1A2C}
+.logobar i{width:1px;align-self:stretch;background:rgba(13,26,44,.18);opacity:1}
 .logoitem{display:inline-flex;align-items:center}
-.logoitem img{height:26px;width:auto;max-width:110px;object-fit:contain;display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.08))}
-.logoitem .lf{font:600 12px var(--font-display);color:var(--ink-2);letter-spacing:-.01em}
+.logoitem img{height:auto;width:auto;max-width:100%;object-fit:contain;display:block}
+.logoitem .lf{font:600 12px var(--font-display);color:#0D1A2C;letter-spacing:-.01em}
 .logoprev{min-height:70px;background:#fff;border:1px solid var(--line);border-radius:12px;display:grid;place-items:center;padding:10px}
 .logoprev img{max-height:60px;max-width:100%}
-.rail .logobar{align-self:stretch;justify-content:center}
-.crewlogos{margin-bottom:2px}
+/* Prijava: svetel pas čez vrh zaslona, kot glava dopisa. Pas je prvo, kar se pokaže. */
+.authband{flex:none;min-height:78px;padding:12px 20px;border-bottom:1px solid rgba(13,26,44,.12)}
+.authband .logoitem[data-logo="zd"] img{height:46px}
+.authband .logoitem[data-logo="nmp"] img{height:50px}
+/* Stranska vrstica: ZD čez širino pasu, znak NMP ob imenu aplikacije (kjer je stal »KP«). */
+.railband{align-self:stretch;background:#fff;border-radius:12px;padding:10px 12px;min-height:62px}
+.railband .logoitem[data-logo="zd"] img{width:100%;max-width:196px;height:auto}
+.nmpmark{background:transparent;padding:0;width:46px;height:46px;border-radius:50%;overflow:hidden}
+.nmpmark .logoitem{width:100%;height:100%;justify-content:center}
+.nmpmark .logoitem img{width:100%;height:100%;border-radius:50%}
+.rail .brand .nmpmark,.auth-art .brand .nmpmark{box-shadow:0 0 0 1.5px rgba(255,255,255,.6)}
+/* Telefon: vsaka stran (tudi dispečerjeva) se začne s tankim pasom: ZD levo, NMP desno. */
+.workband{display:none}
+.workband .logoitem[data-logo="zd"] img{height:34px}
+.workband .logoitem[data-logo="nmp"] img{height:38px}
+@media (max-width:820px){
+  .authband{min-height:64px;padding:10px 14px}
+  .authband .logoitem[data-logo="zd"] img{height:38px}
+  .authband .logoitem[data-logo="nmp"] img{height:42px}
+  .workband{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;border-radius:12px;margin-bottom:-8px}
+  .workband i{display:none}
+}
 
 /* ---------- V2: predogled (modal) ---------- */
 #modal{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:16px}
@@ -568,9 +588,7 @@ a.btn{text-decoration:none}
   .tabbar button svg{width:20px;height:20px}
   .liverow{grid-template-columns:auto minmax(0,1fr)} .lr-side{grid-column:2;align-items:flex-start}
   .rc-addr{grid-template-columns:1fr}
-  .logobar{padding:6px 10px}
 }
-@media (max-width:420px){ .logoitem img{height:20px} }
 @media (max-width:640px){ .prow{flex-wrap:wrap} .pr-main{flex:1 1 0} .pr-side{flex:1 1 100%;flex-direction:row;flex-wrap:wrap;justify-content:flex-start;padding-left:53px} .pr-side .chip{white-space:normal;text-align:left} }
 </style>
 
@@ -645,7 +663,7 @@ a.btn{text-decoration:none}
   .pd-page{break-after:page;display:block}
   .pd-page:last-child{break-after:auto}
   .pd-head{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:8px}
-  .pd-logos{display:flex;gap:8px;align-items:center;min-height:34px} .pd-logos img{max-height:34px;width:auto} .pd-logos i{display:none}
+  .pd-logos{display:flex;gap:14px;align-items:center;min-height:44px} .pd-logos .logoitem img{height:auto;width:auto} .pd-logos .logoitem[data-logo="zd"] img{max-height:44px} .pd-logos .logoitem[data-logo="nmp"] img{max-height:38px} .pd-logos i{display:block;width:1px;height:30px;background:#000}
   .pd-title{display:flex;flex-direction:column;text-align:center} .pd-title b{font-size:15px;letter-spacing:.04em} .pd-title span{font-size:11px}
   .pd-date{text-align:right;line-height:1.5} .pd-date b{font-size:13px} .pd-pg{font-size:10px;color:#444}
   .pd-veh{margin:0 0 6px;font-size:12px}
@@ -763,9 +781,6 @@ details.warnbox.inline[open]{display:block;width:100%;background:var(--warn-soft
 form[data-form="diaAdd"] select[name="t"]{min-width:130px}
 .edtable select[data-pl]{min-width:150px}
 
-/* logotipa */
-.logoitem img{height:24px;max-width:100px}
-.logobar{gap:10px}
 
 @media (max-width:760px){
   .rrow{grid-template-columns:30px 46px minmax(0,1fr) auto 16px;gap:8px;padding:8px 10px}

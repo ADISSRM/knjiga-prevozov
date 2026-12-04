@@ -1,11 +1,10 @@
 <div id="auth" class="auth" hidden>
+  <div class="logobar authband" id="authLogos"></div>
+  <div class="auth-cols">
   <section class="auth-art" aria-hidden="false">
-    <div class="stack" style="gap:18px">
-      <div class="logobar on-dark" id="authLogos"></div>
-      <div class="brand">
-        <div class="brand-mark">KP</div>
-        <div><b>Reševalna postaja Brežice</b><span>Lokalni dispečer · Zdravstveni dom</span></div>
-      </div>
+    <div class="brand">
+      <div class="brand-mark nmpmark" id="authNmp"></div>
+      <div><b>Reševalna postaja Brežice</b><span>Lokalni dispečer · Zdravstveni dom</span></div>
     </div>
     <div>
       <h1>Knjiga reševalnih prevozov</h1>
@@ -23,14 +22,15 @@
   <section class="auth-form">
     <div class="auth-card" id="authCard"></div>
   </section>
+  </div>
 </div>
 
 <div id="app" hidden>
   <div class="shell">
     <aside class="rail" aria-label="Glavna navigacija">
-      <div class="logobar" id="railLogos"></div>
+      <div class="logobar railband" id="railLogos"></div>
       <div class="brand">
-        <div class="brand-mark">KP</div>
+        <div class="brand-mark nmpmark" id="railNmp"></div>
         <div><b>Knjiga prevozov</b><span>RP Brežice</span></div>
       </div>
       <nav class="nav" id="nav"></nav>
@@ -43,7 +43,7 @@
       </div>
     </aside>
     <div class="work">
-      <div class="logobar crewlogos" id="crewLogos" hidden></div>
+      <div class="logobar workband" id="pageLogos"></div>
       <header class="top">
         <div><h1 id="pageTitle">Knjiga</h1><div class="sub" id="pageSub"></div></div>
         <div class="top-actions" id="topActions"></div>
