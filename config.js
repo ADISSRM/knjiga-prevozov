@@ -67,6 +67,14 @@ window.KP_CONFIG = {
     apiKey: 'AIzaSyBngMXDNufv2cJ4_F07AFWxYxuVt5Lv9VI',
     authDomain: 'knjiga-prevozov-53d24.firebaseapp.com',
     projectId: 'knjiga-prevozov-53d24',
-    appId: '1:324547580975:web:fb9c6c452d130925dd22da'
+    appId: '1:324547580975:web:fb9c6c452d130925dd22da',
+    messagingSenderId: '324547580975'
+  },
+  // POTISNA OBVESTILA NA IPhonu / NAMIZNEM BRSKALNIKU (Web Push).
+  // Ključ dobiš: Firebase konzola → Project settings → Cloud Messaging → Web Push certificates →
+  // "Generate key pair" → kopiraj vrednost sem. Brez ključa obvestila na iPhonu ne delujejo
+  // (prikažejo se le, ko je aplikacija odprta). Na Androidu (APK) ta ključ ni potreben.
+  webPush: {
+    vapidKey: ''
   }
 };

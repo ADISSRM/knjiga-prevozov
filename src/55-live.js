@@ -99,22 +99,15 @@ function crewNotifMsgs(date, oldDoc, doc){
 }
 function crewNotify(date, oldDoc, doc){
   if (!ME || !isCrew() || !NOTIF.supported()) return;
-  // v ozadju (zaklenjen zaslon) obvestila pošilja nativna storitev (KpMonitorService);
-  // tukaj jih ne pošiljamo, da ne podvajamo
-  const nativeBg = (typeof document !== 'undefined' && document.visibilityState === 'hidden' && !!NOTIF.androidBridge());
   const sig = doc ? crewSig(doc) : '', seen = NOTIF.seen(date);
-  if (seen === null){
-    // prvi stik s tem dnem: brez obvestila, razen če je razpored prispel po odprtju aplikacije (objava med dnevom)
-    NOTIF.markSeen(date, sig);
-    if (!doc || Date.now() - (CREW.startedAt || 0) < 8000 || !NOTIF.enabled()) return;
-    if (nativeBg) return;
-    crewNotifMsgs(date, null, doc).forEach(m => NOTIF.send(m.title, m.body, m.tag));
-    return;
-  }
+  /* V APK-ju vsa obvestila dostavi nativna FCM plast (ospredje, ozadje, zaklenjen zaslon, zaprta aplikacija).
+     Tu samo zabeležimo stanje, da ne pride do podvojenih obvestil. */
+  if (NOTIF.androidBridge()){ NOTIF.markSeen(date, sig); return; }
+  // Prvi stik s tem dnem na tej napravi: brez obvestila (tudi ob prijavi), samo zabeleži.
+  if (seen === null){ NOTIF.markSeen(date, sig); return; }
   if (seen === sig) return;
   NOTIF.markSeen(date, sig);
   if (!NOTIF.enabled()) return;
-  if (nativeBg) return;
   crewNotifMsgs(date, oldDoc, doc).forEach(m => NOTIF.send(m.title, m.body, m.tag));
 }
 function updateUserRoleLabel(){
@@ -132,7 +125,7 @@ function notificationCardHTML(){
   return `<details class="card card-pad" style="margin-top:10px"><summary><b>Obvestila</b> ${st}</summary>
     <div class="stack" style="gap:10px;margin-top:10px">
     <p class="hint" style="margin:0">Obvestilo dobiš, ko dispečer objavi razpored, ko so med dnevom razdeljeni novi odvozi in ob vsaki spremembi (ura, vozilo, posadka).</p>
-    <p class="hint" style="margin:0">Na Androidu (APK) obvestila prispejo tudi ob zaklenjenem zaslonu in ko je aplikacija zaprta: v ozadju teče storitev, ki posluša spremembe. Na iPhonu deluje, če je aplikacija dodana na domači zaslon (iOS 16.4 ali novejši); tam obvestila prispejo, ko je aplikacija nameščena in teče v ozadju.</p>
+    <p class="hint" style="margin:0">Na Androidu (APK) obvestila prispejo tudi ob zaklenjenem zaslonu in ko je aplikacija zaprta (potisna sporočila prek Firebase). Na iPhonu delujejo, če je aplikacija dodana na domači zaslon (iOS 16.4 ali novejši) in je v Firebase ustvarjen Web Push ključ; sicer se obvestila prikažejo le, ko je aplikacija odprta.</p>
     <div class="row" style="gap:6px">${on ? '<button type="button" class="btn sm" data-act="notifTest">Preizkusi obvestilo</button><button type="button" class="btn sm ghost" data-act="notifOff">Izklopi</button>' : (p === 'denied' ? '<span class="hint">Dovoli obvestila v nastavitvah brskalnika za to stran, nato osveži.</span>' : '<button type="button" class="btn sm primary" data-act="notifOn">Vklopi obvestila</button>')}</div>
     </div></details>`;
 }
@@ -268,18 +261,42 @@ function liveRows(date){
 
 /* ---------- Posadka: stanje in dejanja ---------- */
 const CREW = { docs:{}, evs:{}, unsubs:[], evUnsub:{}, ready:false, date:null, err:'', startedAt:0 };
+/* (Ponovno) naroči se na tri dnevne dokumente, ne da bi pobrisal že prikazane podatke.
+   Uporablja se ob vrnitvi v ospredje: WebView po spanju včasih izgubi povezavo in poslušalci
+   ne prejemajo več sprememb (zato so se kazali tudi izbrisani prevozi). */
+function crewWatch(){
+  CREW.unsubs.forEach(u => { try { u(); } catch(e){} }); CREW.unsubs = [];
+  Object.values(CREW.evUnsub).forEach(u => { try { u(); } catch(e){} }); CREW.evUnsub = {};
+  const today = todayStr(), ds = [addDays(today, -1), today, addDays(today, 1)];
+  ds.forEach(d => CREW.unsubs.push(DB.watchDoc('crew/' + d + '_' + ME.id, doc => onCrewDoc(d, doc))));
+}
 function startCrew(){
   stopCrew();
-  const today = todayStr(), ds = [addDays(today, -1), today, addDays(today, 1)];
   CREW.startedAt = Date.now();
-  ds.forEach(d => CREW.unsubs.push(DB.watchDoc('crew/' + d + '_' + ME.id, doc => onCrewDoc(d, doc))));
-  CREW.date = today;
+  crewWatch();
+  CREW.date = todayStr();
 }
 function stopCrew(){
   CREW.unsubs.forEach(u => { try { u(); } catch(e){} }); CREW.unsubs = [];
   Object.values(CREW.evUnsub).forEach(u => { try { u(); } catch(e){} }); CREW.evUnsub = {};
   CREW.docs = {}; CREW.evs = {};
 }
+/* Varnostna mreža: tri dnevne dokumente preberi neposredno s strežnika in jih primerjaj s
+   tem, kar je v pomnilniku. Tako se nova objava in izbrisani prevozi pokažejo tudi, če je
+   poslušalec v WebView zamrl. */
+async function refreshCrewDocs(){
+  if (!ME || !isCrew() || BACKEND !== 'firebase' || !DB) return;
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  const today = todayStr();
+  for (const d of [today, addDays(today, 1), addDays(today, -1)]){
+    try {
+      const doc = await DB.get('crew/' + d + '_' + ME.id, { server:true });
+      const cur = CREW.docs[d] || null;
+      if ((doc ? crewSig(doc) : '') !== (cur ? crewSig(cur) : '')) onCrewDoc(d, doc);
+    } catch(e){}
+  }
+}
+setInterval(() => { try { if (ME && isCrew()) refreshCrewDocs(); } catch(e){} }, 45000);
 function onCrewDoc(d, doc){
   const prev = CREW.docs[d];
   crewNotify(d, prev, doc || null);
@@ -320,8 +337,8 @@ function resumeSync(){
   setTimeout(() => {
     try { if (typeof scheduleRender === 'function') scheduleRender(); } catch(e){}
     try { if (BACKEND === 'firebase' && ME && typeof SY !== 'undefined' && !SY.started && typeof startSync === 'function') startSync(); } catch(e){}
-    // crew: če poslušalci niso aktivni, jih znova zaženi
-    try { if (ME && isCrew() && (!CREW.unsubs || !CREW.unsubs.length)) startCrew(); } catch(e){}
+    // crew: vedno obnovi poslušalce (WebView lahko po spanju izgubi povezavo) in primerjaj s strežnikom
+    try { if (ME && isCrew()){ crewWatch(); refreshCrewDocs(); } } catch(e){}
   }, 250);
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resumeSync(); });

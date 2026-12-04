@@ -126,7 +126,7 @@ async function firebaseAdapter(){
   const wErr = (what, cb) => err => { console.warn('Firestore listener', what, err && err.code); if (DB && DB.onError) DB.onError(what, err); if (cb) cb(); };
   return {
     kind:'firebase', auth, AU, F,
-    async get(p){ const s = await F.getDoc(dref(p)); return s.exists() ? fromFs(s.data()) : null; },
+    async get(p, opts){ const s = await F.getDoc(dref(p), opts && opts.server ? { source:'server' } : undefined); return s.exists() ? fromFs(s.data()) : null; },
     async set(p, d){ await F.setDoc(dref(p), J(d)); },
     async patch(p, ops){
       const upd = {}; Object.entries(ops.set).forEach(([k, v]) => { upd[k] = J(v); }); ops.del.forEach(k => { upd[k] = F.deleteField(); });

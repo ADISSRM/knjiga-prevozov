@@ -718,13 +718,12 @@ async function login(u){
   const h = (location.hash || '').slice(1); UI.view = isCrew() ? 'moji' : (STAFF_VIEWS.includes(h) ? h : 'knjiga');
   applyTheme();
   audit('prijava', {});
-  if (isCrew()){ startCrew(); render(); pushMonitorAuth(); }
-  else { render(); await startSync(); loadRemoteUsers(); render(); }
+    if (isCrew()){ startCrew(); render(); initWebPush(); }
+    else { render(); await startSync(); loadRemoteUsers(); render(); }
 }
 async function logout(msg = ''){
   if (ME) audit('odjava', {});
   const wasFb = BACKEND === 'firebase';
-  try { if (typeof window !== 'undefined' && window.Android && typeof window.Android.stopMonitor === 'function') window.Android.stopMonitor(); } catch(e){}
   stopSync(); stopCrew(); ME = null; sess.del('kp.sess');
   $('#app').hidden = true; $('#auth').hidden = false; sgClose(); UI.modal = null; renderModal();
   try { ROUTE.forget(); GEOC.forget(); GURS.forgetMemo(); } catch(e){} UI.maps = {}; UI.routeTest = null; UI.routeWarm = null;
@@ -742,25 +741,32 @@ function applyTheme(force){
   const b = $('#themeBtn'); if (b) b.textContent = 'Tema: ' + ({ dark:'temna', light:'svetla' }[t] || 'samodejno');
 }
 
-/* ---------- Nativno poslušanje obvestil (Android, zaklenjen zaslon) ---------- */
-async function pushMonitorAuth(){
+/* ---------- Web Push (iPhone in namizni brskalnik) ----------
+   Na Androidu (APK) obvestila dostavi nativna FCM plast, zato tu ne naredimo nič.
+   Na iPhonu Web Push deluje le, ko je aplikacija dodana na domači zaslon (iOS 16.4+) in ko je
+   v config.js vpisan Web Push ključ (VAPID) iz Firebase konzole. */
+let webPushBusy = false;
+async function initWebPush(){
   try {
-    const b = (typeof window !== 'undefined' && window.Android && typeof window.Android.setMonitorAuth === 'function') ? window.Android : null;
-    if (!b || BACKEND !== 'firebase' || !ME || !isCrew()) return;
-    const cfg = (typeof KPC !== 'undefined' && KPC.firebase) ? KPC.firebase : {};
-    const apiKey = cfg.apiKey || '', projectId = cfg.projectId || '';
-    const u = (DB && DB.auth) ? DB.auth.currentUser : null;
-    if (!u) return;
-    const token = await u.getIdToken();
-    const info = await u.getIdTokenResult();
-    const expiresIn = info && info.expirationTime ? Math.max(60, Math.floor((new Date(info.expirationTime).getTime() - Date.now()) / 1000)) : 3600;
-    const refresh = (u.stsTokenManager && u.stsTokenManager.refreshToken) ? u.stsTokenManager.refreshToken : '';
-    b.setMonitorAuth(apiKey, projectId, String(ME.id), String(token || ''), String(refresh || ''), expiresIn);
-  } catch(e){ console.warn('pushMonitorAuth', e); }
+    if (BACKEND !== 'firebase' || !ME || !DB || webPushBusy) return;
+    if (typeof window !== 'undefined' && window.Android) return;                      // APK: nativni FCM
+    if (typeof Notification === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    const key = (typeof KPC !== 'undefined' && KPC.webPush && KPC.webPush.vapidKey) || '';
+    if (!key) return;                                                                  // brez ključa Web Push ni mogoč
+    webPushBusy = true;
+    try {
+      if (Notification.permission === 'default'){ try { await Notification.requestPermission(); } catch(e){} }
+      if (Notification.permission !== 'granted') return;
+      const base = `https://www.gstatic.com/firebasejs/${KPC.sdkVersion || '10.14.1'}/`;
+      const M = await import(base + 'firebase-messaging.js');
+      const reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope:'/' });
+      const msg = M.getMessaging();
+      const token = await M.getToken(msg, { vapidKey:key, serviceWorkerRegistration:reg });
+      if (token) await window.onFcmToken(token, 'web');
+    } finally { webPushBusy = false; }
+  } catch(e){ webPushBusy = false; console.warn('Web Push', e); }
 }
-// osveži token ob vrnitvi v ospredje
-window.addEventListener('kp-resume', () => { if (ME && isCrew()) pushMonitorAuth(); });
-setInterval(() => { if (ME && isCrew()) pushMonitorAuth(); }, 25 * 60 * 1000);
+window.addEventListener('kp-resume', () => { if (ME && isCrew()) initWebPush(); });
 
 /* ---------- FCM: posreduj konfiguracijo nativni plasti in shrani token ---------- */
 function pushFcmConfig(){
@@ -772,13 +778,16 @@ function pushFcmConfig(){
 }
 pushFcmConfig();
 window.addEventListener('kp-request-fcm-config', pushFcmConfig);
-window.onFcmToken = async (token) => {
+window.onFcmToken = async (token, kind) => {
   try {
     if (BACKEND !== 'firebase' || !ME || !DB) return;
     const uid = (DB.auth && DB.auth.currentUser) ? DB.auth.currentUser.uid : null;
     if (!uid || !token) return;
     const prev = await DB.get('users/' + uid);
-    await DB.set('users/' + uid, Object.assign({}, prev || {}, { fcmToken: token, fcmUpdatedAt: new Date().toISOString() }));
+    const web = kind === 'web';
+    const field = web ? 'webToken' : 'fcmToken';
+    const stamp = web ? 'webUpdatedAt' : 'fcmUpdatedAt';
+    await DB.set('users/' + uid, Object.assign({}, prev || {}, { [field]: token, [stamp]: new Date().toISOString() }));
   } catch(e){ console.warn('onFcmToken save', e); }
 };
 

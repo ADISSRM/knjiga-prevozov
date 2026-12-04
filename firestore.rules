@@ -41,6 +41,12 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'role', 'active'])
         && request.resource.data.role in ['skrbnik', 'dispecer', 'posadka', 'voznik', 'spremljevalec']
         && request.resource.data.active is bool;
+      // Vsak uporabnik lahko shrani SVOJ potisni žeton (FCM za Android, Web Push za iPhone/brskalnik).
+      // Dovoljena so samo ta polja, zato si nihče ne more spremeniti vloge ali imena.
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fcmToken', 'fcmUpdatedAt', 'webToken', 'webUpdatedAt'])
+        && (!('fcmToken' in request.resource.data) || request.resource.data.fcmToken == null || str(request.resource.data.fcmToken, 4096))
+        && (!('webToken' in request.resource.data) || request.resource.data.webToken == null || str(request.resource.data.webToken, 4096));
       allow delete: if false;   // račune se onemogoči (active = false), profil ostane zaradi sledljivosti
     }
 

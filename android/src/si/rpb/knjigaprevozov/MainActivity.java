@@ -101,7 +101,6 @@ public class MainActivity extends Activity {
     setContentView(web);
     if (state != null) web.restoreState(state);
     else web.loadUrl(BASE + "index.html");
-    setForegroundFlag(true);
     // zahtevaj Firebase konfiguracijo iz spletne aplikacije (za FCM token)
     if (web != null) web.evaluateJavascript("window.dispatchEvent(new Event('kp-request-fcm-config'))", null);
   }
@@ -136,18 +135,6 @@ public class MainActivity extends Activity {
     } catch (Exception ignored) {}
   }
 
-  void startMonitorService() {
-    try {
-      Intent i = new Intent(this, KpMonitorService.class);
-      if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
-      else startService(i);
-    } catch (Exception ignored) {}
-  }
-
-  void setForegroundFlag(boolean v) {
-    try { getSharedPreferences("kp_monitor", Context.MODE_PRIVATE).edit().putBoolean("app_foreground", v).apply(); } catch (Exception ignored) {}
-  }
-
   public static class JsBridge {
     private final MainActivity a;
     JsBridge(MainActivity a){ this.a = a; }
@@ -165,29 +152,6 @@ public class MainActivity extends Activity {
       if (Build.VERSION.SDK_INT >= 33) {
         a.requestPermissions(new String[]{ android.Manifest.permission.POST_NOTIFICATIONS }, 1001);
       }
-    }
-
-    @JavascriptInterface
-    public void setMonitorAuth(String apiKey, String projectId, String uid, String idToken, String refreshToken, long expiresIn) {
-      try {
-        SharedPreferences sp = a.getSharedPreferences("kp_monitor", Context.MODE_PRIVATE);
-        long expiry = System.currentTimeMillis() + Math.max(60, expiresIn) * 1000L;
-        sp.edit()
-          .putString("api_key", apiKey == null ? "" : apiKey)
-          .putString("project_id", projectId == null ? "" : projectId)
-          .putString("uid", uid == null ? "" : uid)
-          .putString("id_token", idToken == null ? "" : idToken)
-          .putString("refresh_token", refreshToken == null ? "" : refreshToken)
-          .putLong("token_expiry", expiry)
-          .putBoolean("monitoring", uid != null && !uid.isEmpty())
-          .apply();
-        if (uid != null && !uid.isEmpty()) a.startMonitorService();
-      } catch (Exception ignored) {}
-    }
-
-    @JavascriptInterface
-    public void stopMonitor() {
-      try { a.getSharedPreferences("kp_monitor", Context.MODE_PRIVATE).edit().putBoolean("monitoring", false).putString("uid", "").apply(); } catch (Exception ignored) {}
     }
 
     @JavascriptInterface
@@ -295,14 +259,12 @@ public class MainActivity extends Activity {
   @Override protected void onPause() {
     super.onPause();
     if (web != null) web.onPause();
-    setForegroundFlag(false);
   }
 
   @Override protected void onResume() {
     super.onResume();
     if (web != null) web.onResume();
-    setForegroundFlag(true);
-    // ob vrnitvi v ospredje obvesti spletno aplikacijo, da osveži stanje
+    // ob vrnitvi v ospredje obvesti spletno aplikacijo, da obnovi poslušalce in osveži stanje
     if (web != null) web.evaluateJavascript("window.dispatchEvent(new Event('kp-resume'))", null);
   }
 
