@@ -253,8 +253,11 @@ const VEH_TABLE = [
 ];
 
 /* ---------- Vloge, statusi prevoza, barve pacientov ---------- */
-const ROLES = { skrbnik:'Skrbnik', dispecer:'Dispečer', voznik:'Voznik', spremljevalec:'Spremljevalec' };
-const isCrewRole = r => r === 'voznik' || r === 'spremljevalec';
+/* Račun posadke ni vezan na eno vlogo: kdo je tisti dan voznik in kdo spremljevalec, določi dispečer
+   pri »Zaposleni na delu«. Stara računa voznik/spremljevalec ostaneta veljavna (ista pravica »crew«). */
+const ROLES = { skrbnik:'Skrbnik', dispecer:'Dispečer', posadka:'Posadka (voznik/spremljevalec)', voznik:'Voznik', spremljevalec:'Spremljevalec' };
+const isCrewRole = r => r === 'voznik' || r === 'spremljevalec' || r === 'posadka';
+const CREW_DAY_ROLES = { voznik:'Voznik', spremljevalec:'Spremljevalec', student:'Študent', dijak:'Dijak' };
 /* Potek prevoza. Voznik pritisne naslednji korak, čas se zapiše samodejno. */
 const STATUSI = {
   nova:{ l:'Vpisan', s:'Vpisan', tone:'' },
@@ -322,10 +325,10 @@ function defaultState(){
 const PERM = {
   skrbnik:['book','publish','patients','staff','settings','users','audit'],
   dispecer:['book','publish','patients','staff'],
+  posadka:['crew'],
   voznik:['crew'],
   spremljevalec:['crew']
 };
-
 /* =====================================================================
    JEDRO: pomočniki, datumi, shramba, uporabniki, geokodiranje, predlogi naslovov
    ===================================================================== */
@@ -508,7 +511,7 @@ async function makeUser(username, name, role, pw, extra={}){
 }
 const isAdmin = () => !!(ME && ME.role === 'skrbnik');
 const can = a => !!(ME && (PERM[ME.role] || []).includes(a));
-const isCrew = () => !!(ME && (ME.role === 'voznik' || ME.role === 'spremljevalec'));
+const isCrew = () => !!(ME && isCrewRole(ME.role));
 let lastActivity = Date.now();
 ['click','keydown','input','touchstart'].forEach(ev => document.addEventListener(ev, () => { lastActivity = Date.now(); }, { passive:true }));
 const idleLimit = () => ((S && S.settings && S.settings.idleMin) || 30) * 60000;
@@ -720,7 +723,6 @@ function learnAddress(text){
   if ((g.kind === 'naselje' || g.kind === 'mesto') && norm(t) === norm(g.label)) return;
   S.addrBook.push({ t, s:g.naselje || '' }); if (S.addrBook.length > 3000) S.addrBook.shift();
 }
-
 /* =====================================================================
    PODATKOVNI SLOJ
    Dva načina, ista pot v kodi:
@@ -1085,7 +1087,6 @@ function audit(action, detail = {}){
   DB.add('audit', e).catch(() => {});
 }
 const initials = n => String(n || '').trim().split(/\s+/).map(w => (w[0] || '').toUpperCase()).join('.').slice(0, 5);
-
 /* =====================================================================
    NASLOVI → TOČKE (brezplačno): ulica in hišna številka iz OpenStreetMap (Nominatim)
    Zakaj: kilometrina OD → DO je točna le, če je točka naslova pravi naslov in ne središče naselja. Za ustanove in klinike so koordinate
@@ -1521,7 +1522,6 @@ const PGEO = (() => {
   const api = { items, missing, info, run, clear, kick, tried, onUpdate:null };
   return api;
 })();
-
 /* =====================================================================
    CESTNO USMERJANJE: pravi cestni podatki iz OpenStreetMap (OSRM)
    Razdalja in trajanje vožnje po dejanskem cestnem omrežju (ne zračna črta). Planer (40-planner.js) bere podatke
@@ -1808,7 +1808,6 @@ const ROUTE = (() => {
   Object.assign(R, { enabled, routable, key, leg, lookup, exact, init, settle, flush, warm, warmPoints, exportShared, setShared, path, pathCached, test, clear, forget, info, snapFar:p => snapFar.get(key(p)) || 0, fetchMatrix, persist, retry:() => { coolUntil = 0; backoff = 0; if (pending.size) flush(); } });
   return R;
 })();
-
 /* =====================================================================
    NATANČNA KILOMETRINA: Google Maps Platform (Routes API, računanje poti OD → DO)
    Za vsak prevoz se razdalja OD → DO izračuna z Googlom (cestna razdalja po najboljši poti za osebni avto, kot v Google Zemljevidih).
@@ -2088,7 +2087,6 @@ const KM = (() => {
   }
   return { onUpdate:null, fresh, info, ensure, schedule, refix, day, setManual, month, csv, fmtKm, SRC, r1, engine, can, auto:autoOn, queued };
 })();
-
 /* =====================================================================
    RAZPORED: dnevne knjige, dializa, parjenje voznikov in vozil, združevanje in vrstni red prevozov
    Razdalje in časi vožnje: PRAVI CESTNI PODATKI (OpenStreetMap / OSRM, glej 38-routing.js). Samo če jih ni (strežnik se nalaga ali ni
@@ -3167,7 +3165,6 @@ function planText(date){
   lines.push('', p.totals.waitLegs ? 'Opomba: nekateri časi so ocena (cestni podatki se nalagajo ali niso dosegljivi).' : (p.totals.realLegs ? 'Časi in razdalje: po cestah (OpenStreetMap).' : 'Časi so ocena.'));
   return lines.join('\n');
 }
-
 /* =====================================================================
    PACIENTI IN NALOGI ZA PREVOZ
    Baza pacientov (shranjena enkrat, nato se izbere), nalogi: letni, mesečni, enkratni, za čas zdravljenja.
@@ -3339,7 +3336,6 @@ function removePatient(id){
 }
 const lastOpened = {};
 function logPatientOpen(id){ const t = Date.now(); if (lastOpened[id] && t - lastOpened[id] < 300000) return; lastOpened[id] = t; const p = patientById(id); audit('pacient.ogled', { id, kdo:p ? initials(p.name) : '' }); }
-
 /* =====================================================================
    SKENIRANJE NALOGA ZA PREVOZ (Obr. NLG/05) → samodejno izpolnjevanje podatkov pacienta in naloga
    Tri poti do besedila (vse na napravi, brez pošiljanja slike nikamor):
@@ -3809,7 +3805,6 @@ const NSCAN = (() => {
 
   return { parse, matchPatient, apply, pdfImages, prepare, ocr, ocrSession, ocrClose, ocrAbort, ocrLimits:OCR_T, stageLabel, ocrEnabled, cloudOn, ocrCfg, lines, zzzsIn, dates, title, fixDigits, toCanvas, enhance, toBlob };
 })();
-
 /* =====================================================================
    TISK DOPOLNIL NA OBRAZEC »NALOG ZA PREVOZ« (Obr. NLG/05)
    Papirnati nalog ima na sprednji strani polja 1–13 (izpolni zdravnik) in tabelo PREVOZI; hrbtna stran je nadaljevanje tabele.
@@ -3977,7 +3972,6 @@ const NP = (() => {
   return { COLS, PAGES, SHEET, FIELDS, DEF, cfg, loc, crewOf, defaults, entryFor, ridesFor, nextRow, fitPt, pageHTML, guideHTML, rowHTML, layout, groupLabel, printGroup, printCalib, calibHTML,
     fmtDate, fmtKm, fmtMoney, hm, SAMPLE };
 })();
-
 /* =====================================================================
    TISK KNJIGE ZA CEL MESEC (na koncu meseca): kot papirna knjiga, pripravljena za vezavo
    Naslovnica → kazalo → vsak dan v obliki obrazca OBR REŠ 08 (prevozi 1–10, 11–24, posadke po vozilih, posebnosti) → mesečni povzetek.
@@ -4253,7 +4247,6 @@ const BOOK = (() => {
   }
   return { DEF, opts, build, print, printFrame, openTab, doc, css, hooks, load, store, dayData, dayPages, monthReady, P1, P2, CONT };
 })();
-
 /* =====================================================================
    SKENIRANJE STRANI PAPIRNE KNJIGE (fotografija strani → prevozi v dnevu)
    Pot: fotografija → poravnava (zasuk) in izboljšava kontrasta → razpoznava besed (OCR, izolirani okvir ocr/ocr.html; vrne besede z okvirji in zanesljivostjo)
@@ -5013,7 +5006,6 @@ const BSCAN = (() => {
 
   return { parse, cleanWords, cellOf, ed, sim, simNS, simName, ocrNorm, parseTime, placeSuggest, patientSuggest, vocab, chkText, FIELD_LABEL, LV, headKey, tsvWords, fromOcr, skewAngle, rotated, binarize, loadPages, preparePage, cropRow, cropCard, inkOf, markCard, run, warm, cancel, hooks, photoUrl, MAX_SIDE };
 })();
-
 /* =====================================================================
    ZASLONI
    ===================================================================== */
@@ -5370,10 +5362,10 @@ function dutyHTML(date){
   const chips = S.staff.map(s => `<button type="button" class="chip toggle" data-act="toggleStaff" data-id="${s.id}" aria-pressed="${onNames.has(s.name)}">${esc(s.name)}${s.team === 'NN' ? ' · NN' : ''}${s.izm ? ' · ' + esc(s.izm) : ''}</button>`).join('');
   const otOpts = [[0, 'Nadure: brez'], [30, 'Nadure do 30 min'], [60, 'Nadure do 1 h'], [120, 'Nadure do 2 h'], [180, 'Nadure do 3 h'], [240, 'Nadure do 4 h']];
   const items = duty.map((d, i) => { const st = staffOfDuty(d), vn = d.vehicleId && vehById(d.vehicleId), sum = ['Izmena' + (d.izm ? ' ' + d.izm : '') + (d.from ? ' ' + d.from + (d.to ? '–' + d.to : '') : ''), vn ? vn.name : '', +d.ot ? 'nadure' : ''].filter(Boolean).join(' · '); return `<div class="duty-item" data-di="${i}">
-      <div class="dn">${esc(d.name)}</div><button type="button" class="icon-btn" data-act="rmDuty" data-i="${i}" aria-label="Odstrani ${esc(d.name)}">${IC.x}</button>
+      <div class="dn">${esc(d.name)} <span class="chip">${esc(CREW_DAY_ROLES[d.role] || 'Voznik')}</span></div><button type="button" class="icon-btn" data-act="rmDuty" data-i="${i}" aria-label="Odstrani ${esc(d.name)}">${IC.x}</button>
       <div class="dsel">
         <select data-duty="team" aria-label="Ekipa"><option value="redna" ${d.team==='redna'?'selected':''}>Redna ekipa</option><option value="NN" ${d.team==='NN'?'selected':''}>NN ekipa</option><option value="pripravljenost" ${d.team==='pripravljenost'?'selected':''}>Pripravljenost</option></select>
-        <select data-duty="role" aria-label="Vloga"><option value="voznik" ${!['spremljevalec','student','dijak'].includes(d.role)?'selected':''}>Voznik</option><option value="spremljevalec" ${d.role==='spremljevalec'?'selected':''}>Spremljevalec</option><option value="student" ${d.role==='student'?'selected':''}>Študent</option><option value="dijak" ${d.role==='dijak'?'selected':''}>Dijak</option></select>
+        <select data-duty="role" aria-label="Vloga danes" title="Kdo je ta dan voznik in kdo spremljevalec. V aplikaciji se prikaže izbrana vloga."><option value="voznik" ${!['spremljevalec','student','dijak'].includes(d.role)?'selected':''}>Voznik</option><option value="spremljevalec" ${d.role==='spremljevalec'?'selected':''}>Spremljevalec</option><option value="student" ${d.role==='student'?'selected':''}>Študent</option><option value="dijak" ${d.role==='dijak'?'selected':''}>Dijak</option></select>
       </div>
       <div class="izm" role="group" aria-label="Izmena"><span class="mini">Izmena</span>${[{ id:'', dia:'' }, ...(S.shifts || [])].map(x => `<button type="button" class="chip toggle" data-act="setIzm" data-i="${i}" data-v="${esc(x.id)}" aria-pressed="${(d.izm || '') === x.id}" title="${esc(x.id ? shiftLabel(x) : 'Brez izmene: ni dializne izmene, ure po začetku in koncu spodaj')}">${esc(x.id || 'brez')}</button>`).join('')}</div>
       <details class="more"><summary>${esc(sum)}</summary><div class="dsel">
@@ -5384,13 +5376,13 @@ function dutyHTML(date){
       </div></details></div>`; }).join('');
   return `<div class="card card-pad stack" style="gap:12px">
     <div class="card-head" style="margin:0"><h3>Zaposleni na delu</h3><span class="chip mono">${duty.length}</span></div>
-    ${chips ? `<div class="row" style="gap:6px">${chips}</div>` : '<div class="hint">Seznam zaposlenih dodaš v Nastavitve → Zaposleni ali kar spodaj.</div>'}
+    ${chips ? `<div class="row" style="gap:6px">${chips}</div><p class="hint" style="margin:0">Klikni ime, da ga dodaš na delo. Vlogo za ta dan (voznik ali spremljevalec) izbereš pri osebi spodaj — račun ni vezan na eno vlogo.</p>` : '<div class="hint">Seznam zaposlenih dodaš v Nastavitve → Zaposleni ali kar spodaj.</div>'}
     ${items || '<div class="empty-state" style="padding:14px">Še nihče ni vpisan za ta dan.</div>'}
     <form class="row" data-form="addDuty" style="flex-wrap:nowrap"><input type="text" name="name" placeholder="Ime novega zaposlenega" list="staffList" aria-label="Ime zaposlenega" autocomplete="off"><select name="izm" style="width:auto" aria-label="Izmena novega zaposlenega"><option value="">Izmena</option>${(S.shifts || []).map(x => `<option value="${esc(x.id)}">${esc(shiftLabel(x))}</option>`).join('')}</select><button class="btn primary" type="submit">Dodaj</button></form>
     <label class="check"><input type="checkbox" data-act="daySplit" ${S.dayRules[date] && S.dayRules[date].split ? 'checked' : ''}> Ekipa se razdeli na 2 voznika (vsak v svojem vozilu)</label>
     ${S.settings.relay !== 'off' ? `<label class="check" title="Pacient ostane pri ustanovi, po pregledu ga odpelje druga posadka. Samodejno se nikoli ne uporabi."><input type="checkbox" data-act="dayRelay" ${S.dayRules[date] && S.dayRules[date].relay ? 'checked' : ''}> Predaja pacientov med posadkama (ročno za ta dan)</label>` : ''}
     <div class="row"><button type="button" class="btn sm" data-act="copyDuty">${IC.copy} Kopiraj osebje od prejšnjega dne</button></div>
-    <details class="hintdet"><summary>Pravila ekip</summary><p class="hint">NN ekipa ima 2 reševalca: voznik in spremljevalec (samodejno). Leže pacient vedno potrebuje voznika + spremljevalca in vozilo z nosili. Študent in dijak sta dodatna pomočnika. Posadka dialize lahko po koncu dialize prevaža tudi sede paciente.</p></details>
+          <details class="hintdet"><summary>Pravila ekip</summary><p class="hint">Vloga ni vezana na račun: isti račun je lahko en dan voznik, drugi dan spremljevalec. Tu izbrana vloga se pokaže v njegovi aplikaciji in določi, kdo vozi. NN ekipa ima 2 reševalca: voznik in spremljevalec (samodejno). Leže pacient vedno potrebuje voznika + spremljevalca in vozilo z nosili. Študent in dijak sta dodatna pomočnika. Posadka dialize lahko po koncu dialize prevaža tudi sede paciente.</p></details>
   </div>`;
 }
 function vehiclesHTML(date){
@@ -5913,7 +5905,6 @@ if (typeof document !== 'undefined' && document.addEventListener){
     try { const txt = await f.text(), ta = document.querySelector('[data-role=stlist]'); if (ta){ ta.value = (ta.value ? ta.value.replace(/\s+$/, '') + '\n' : '') + txt; stPreview(); } } catch (err) { toast('Datoteke ni mogoče prebrati.'); }
   });
 }
-
 /* v2_12: zaslon za predajo pacientov, obremenitev posadk, izmene, ročni popravek z oceno in obveščanje pacientov o uri pripravljenosti. */
 
 /* ---------- Nastavitve: izmene (Sa, SaD4, D1, D2, D3) ---------- */
@@ -6040,7 +6031,6 @@ function pgeoCard(){
     <div class="row"><button type="button" class="btn sm primary" data-act="pgeoRun" ${inf.running || !ready ? 'disabled' : ''}>${inf.running ? 'Iščem … ' + inf.done + '/' + inf.total : 'Poišči manjkajoče točke'}</button><button type="button" class="btn sm" data-act="pgeoRun" data-force="1" ${inf.running || !ready ? 'disabled' : ''}>Poišči vse znova</button>${ready ? '' : '<span class="hint">Iskanje naslovov je izklopljeno (Nastavitve → Izračun).</span>'}${inf.err ? `<span class="hint">${esc(inf.err)}</span>` : ''}</div>
     <details class="sect"><summary><h3>Seznam točk</h3></summary><div class="tablewrap"><table class="edtable"><thead><tr><th>Ustanova</th><th>Iskano</th><th>Stanje</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></details></div>`;
 }
-
 /* =====================================================================
    ZASLONI 2: pacienti in nalogi, živo stanje, aplikacija posadke, pravila, uporabniki, varnost, logotipi, podatki, predogled
    ===================================================================== */
@@ -6237,15 +6227,19 @@ function renderCrewApp(){
   else if (!doc) body = `<div class="empty-state">Za ${date === today ? 'danes' : fmtShort(date)} razpored še ni objavljen ali nisi v nobeni posadki.<br><span class="hint">Ko dispečer objavi razpored, se prikaže tukaj.</span></div>`;
   else {
     const done = Object.keys(doc.rides).filter(id => crewRideState(doc.runKey, id).status === 'zakljucena').length, total = Object.keys(doc.rides).length;
-    body = `<div class="card card-pad stack" style="gap:6px"><div class="row" style="justify-content:space-between"><h3>${esc(doc.vehName)}</h3><span class="chip mono">${done}/${total} zaključenih</span></div>
-      <div class="muted">${esc((doc.names || []).join(', '))}</div><div class="hint">Štart iz postaje: <b class="mono">${esc(doc.depart || '–')}</b></div></div>
+    const myRole = doc.roles && doc.roles[ME.id];
+    const roleLine = (doc.crewRoles || []).length ? doc.crewRoles.map(x => `${esc(x.name)} <span class="dim">(${esc(CREW_DAY_ROLES[x.role] || x.role)})</span>`).join(', ') : esc((doc.names || []).join(', '));
+    body = `<div class="card card-pad stack" style="gap:6px"><div class="row" style="justify-content:space-between"><h3>${esc(doc.vehName)}</h3><span class="row" style="gap:6px">${myRole ? `<span class="chip accent">Tvoja vloga: ${esc(CREW_DAY_ROLES[myRole] || myRole)}</span>` : ''}<span class="chip mono">${done}/${total} zaključenih</span></span></div>
+      <div class="muted">${roleLine}</div><div class="hint">Štart iz postaje: <b class="mono">${esc(doc.depart || '–')}</b></div></div>
       ${(doc.trips || []).map((t, ti) => `<section class="stack" style="gap:10px"><div class="row" style="gap:8px"><span class="chip ${t.kind === 'from' ? 'ok' : 'info'}">${t.kind === 'from' ? 'ODVOZ' : 'TJA'}</span><b>${t.kind === 'to' ? esc(t.anchor || 'cilj') : 'Iz: ' + esc(t.anchor || 'ustanova')}</b><span class="hint mono">štart ${esc(t.depart)}</span></div>
         <details class="stopsum"><summary>Postanki (${t.stops.length})</summary><ul>${t.stops.map(s => `<li><time class="mono">${esc(s.t)}</time> ${s.type === 'pu' ? 'pobere' : 'izstop'}: ${esc(s.label)}${s.rideIds.length ? ' · ' + s.rideIds.map(id => esc((doc.rides[id] || {}).name || '')).join(', ') : ''}</li>`).join('')}</ul></details>
         ${[...new Set(t.stops.flatMap(s => s.rideIds))].filter(id => doc.rides[id]).sort((a, b) => String(doc.rides[a].pickT).localeCompare(String(doc.rides[b].pickT))).map(id => crewRideCard(date, doc, id, doc.rides[id])).join('')}</section>`).join('')}`;
   }
   $('#view').innerHTML = `${tabs}<div style="height:12px"></div><div class="stack">${body}</div>
     <p class="hint" style="margin-top:14px">Koraki se zapišejo z uro ob pritisku. Če ni povezave, počakaj, da se vrne; aplikacija naj ostane odprta.</p>
+    ${notificationCardHTML()}
     <details class="card card-pad" style="margin-top:10px"><summary><b>Moj račun</b> · spremeni geslo</summary><div style="height:10px"></div>${pwFormHTML()}</details>`;
+  updateUserRoleLabel();
 }
 
 /* ---------- Pravila (skrbnik) ---------- */
@@ -6282,25 +6276,31 @@ async function loadRemoteUsers(){
 }
 const pwFormHTML = () => `<form class="card card-pad stack" data-form="chPw" style="gap:10px"><h3>Spremeni svoje geslo</h3><div class="formgrid"><div class="field"><label for="po">Staro geslo</label><input id="po" name="old" type="password" autocomplete="current-password" required></div><div class="field"><label for="pn">Novo geslo (vsaj 10 znakov)</label><input id="pn" name="pw" type="password" minlength="10" autocomplete="new-password" required></div></div><button class="btn" type="submit">Spremeni geslo</button><div class="auth-err" id="pwErr"></div></form>`;
 function usersTab(){
-  const roleOpts = sel => Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${v}</option>`).join('');
+  const roleOpts = (sel, only) => Object.entries(ROLES).filter(([k]) => !only || only.includes(k)).map(([k, v]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${v}</option>`).join('');
+  const newRoleOpts = sel => roleOpts(sel, ['skrbnik', 'dispecer', 'posadka']);
   const pwForm = pwFormHTML();
   if (BACKEND === 'firebase'){
     return `<div class="two"><div class="stack"><form class="card card-pad stack" data-form="remoteRole" style="gap:12px"><h3>Dodeli vlogo računu</h3>
       <div class="banner"><span>${IC.info}</span><div>1) V Firebase konzoli (Authentication) ustvari uporabnika. 2) Kopiraj njegov <b>UID</b>. 3) Tukaj mu dodeli ime in vlogo. Brez vloge se uporabnik ne more prijaviti.</div></div>
       <div class="field"><label for="ru">UID (iz Firebase konzole)</label><input id="ru" name="uid" required autocomplete="off" spellcheck="false"></div><div class="field"><label for="rn">Ime in priimek</label><input id="rn" name="name" required autocomplete="off"></div>
-      <div class="field"><label for="rr">Vloga</label><select id="rr" name="role">${roleOpts('dispecer')}</select></div><button class="btn primary" type="submit">Shrani vlogo</button><div class="auth-err" id="userErr"></div></form>${pwForm}</div>
+      <div class="field"><label for="rr">Vloga</label><select id="rr" name="role">${newRoleOpts('posadka')}</select></div>
+      <div class="hint" style="margin:0">»Posadka« je en račun za voznika in spremljevalca: kdo je tisti dan voznik, določi dispečer pri »Zaposleni na delu«. Stara računa voznik in spremljevalec še delujeta.</div>
+      <button class="btn primary" type="submit">Shrani vlogo</button><div class="auth-err" id="userErr"></div></form>${pwForm}</div>
       <div class="stack"><div class="card card-pad stack"><div class="card-head" style="margin:0"><h3>Uporabniki</h3><button type="button" class="btn sm" data-act="reloadUsers">Osveži</button></div>
       <div class="tablewrap"><table><thead><tr><th>Ime</th><th>Vloga</th><th>Aktiven</th><th>UID</th></tr></thead><tbody>${USERS_REMOTE.map(u => `<tr><td>${esc(u.name || '')}</td><td><select data-urole="${esc(u.id)}" aria-label="Vloga">${roleOpts(u.role)}</select></td><td><input type="checkbox" data-uactive="${esc(u.id)}" ${u.active !== false ? 'checked' : ''} ${u.id === ME.id ? 'disabled' : ''} aria-label="Aktiven"></td><td class="mono hint" style="word-break:break-all">${esc(u.id)}</td></tr>`).join('') || '<tr><td colspan="4" class="hint">Ni uporabnikov ali seznam se še nalaga.</td></tr>'}</tbody></table></div>
-      <p class="hint" style="margin:0">Če uporabnik zapusti ekipo: odstrani kljukico »Aktiven« (prijava preneha delovati takoj) in ga nato izbriši v Firebase konzoli.</p></div></div></div>`;
+      <p class="hint" style="margin:0">Če uporabnik zapusti ekipo: odstrani kljukico »Aktiven« (prijava preneha delovati takoj) in ga nato izbriši v Firebase konzoli.</p>
+      ${USERS_REMOTE.some(u => isCrewRole(u.role) && u.role !== 'posadka') ? `<button type="button" class="btn sm" data-act="crewToPosadka">Pretvori voznike in spremljevalce v »posadka«</button><p class="hint" style="margin:0">Vloga na računu ne omejuje dela: isti račun je lahko voznik ali spremljevalec. S tem gumbom odstraniš stare oznake.</p>` : ''}</div></div></div>`;
   }
   return `<div class="two"><div class="stack"><form class="card card-pad stack" data-form="addUser" style="gap:12px"><h3>Nov uporabnik</h3>
       <div class="field"><label for="uu">Uporabniško ime</label><input id="uu" name="username" required autocomplete="off"></div><div class="field"><label for="un">Ime in priimek</label><input id="un" name="name" autocomplete="off"></div>
-      <div class="field"><label for="ur">Vloga</label><select id="ur" name="role">${roleOpts('dispecer')}</select></div>
-      <div class="field"><label for="us">Poveži z zaposlenim (za voznike in spremljevalce)</label><select id="us" name="staffId"><option value="">ni povezan</option>${S.staff.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="ur">Vloga</label><select id="ur" name="role">${newRoleOpts('posadka')}</select></div>
+      <div class="hint" style="margin:0">»Posadka« je en račun za voznika in spremljevalca: kdo je tisti dan voznik, določi dispečer pri »Zaposleni na delu«. Stara računa voznik in spremljevalec še delujeta.</div>
+      <div class="field"><label for="us">Poveži z zaposlenim (za posadko)</label><select id="us" name="staffId"><option value="">ni povezan</option>${S.staff.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
       <div class="field"><label for="up">Geslo (vsaj 10 znakov)</label><input id="up" name="pw" type="password" minlength="10" required autocomplete="new-password"></div>
       <button class="btn primary" type="submit">Ustvari račun</button><div class="auth-err" id="userErr"></div></form>${pwForm}</div>
     <div class="stack"><div class="card card-pad stack"><h3>Uporabniki</h3><div class="tablewrap"><table><thead><tr><th>Ime</th><th>Uporabnik</th><th>Vloga</th><th></th></tr></thead><tbody>${USERS.map(u => `<tr><td>${esc(u.name)}${u.demo ? ' <span class="chip warn">PRIMER</span>' : ''}</td><td class="mono">${esc(u.username)}</td><td><span class="chip ${u.role === 'skrbnik' ? 'accent' : ''}">${esc(ROLES[u.role] || u.role)}</span></td><td>${u.id === ME.id ? '<span class="hint">ti</span>' : `<button type="button" class="icon-btn" data-act="delUser" data-id="${u.id}" aria-label="Izbriši ${esc(u.username)}">${IC.x}</button>`}</td></tr>`).join('')}</tbody></table></div>
-      <p class="hint" style="margin:0">Lokalni način: računi so samo v tem brskalniku (za preizkus). Za pravo uporabo na več napravah uporabi način Firebase (glej navodila).</p></div></div></div>`;
+      <p class="hint" style="margin:0">Lokalni način: računi so samo v tem brskalniku (za preizkus). Za pravo uporabo na več napravah uporabi način Firebase (glej navodila).</p>
+      ${USERS.some(u => isCrewRole(u.role) && u.role !== 'posadka') ? `<button type="button" class="btn sm" data-act="crewToPosadka">Pretvori voznike in spremljevalce v »posadka«</button>` : ''}</div></div></div>`;
 }
 
 /* ---------- Varnost ---------- */
@@ -6319,7 +6319,7 @@ function securityChecks(){
   out.push({ ok:'warn', t:'Podatki na napravi (obvestilo, ne napaka)', d:'Pri vključenem delovanju brez povezave Firebase hrani kopijo podatkov na napravi. Na skupnih računalnikih se po odjavi izbriše; telefone zaščiti z zaklepom zaslona.' });
   return out;
 }
-const PERM_EXPECT = { skrbnik:{ book:1, publish:1, patients:1, settings:1, users:1, audit:1, crew:0 }, dispecer:{ book:1, publish:1, patients:1, settings:0, users:0, audit:0, crew:0 }, voznik:{ book:0, publish:0, patients:0, settings:0, users:0, audit:0, crew:1 }, spremljevalec:{ book:0, publish:0, patients:0, settings:0, users:0, audit:0, crew:1 } };
+const PERM_EXPECT = { skrbnik:{ book:1, publish:1, patients:1, settings:1, users:1, audit:1, crew:0 }, dispecer:{ book:1, publish:1, patients:1, settings:0, users:0, audit:0, crew:0 }, posadka:{ book:0, publish:0, patients:0, settings:0, users:0, audit:0, crew:1 }, voznik:{ book:0, publish:0, patients:0, settings:0, users:0, audit:0, crew:1 }, spremljevalec:{ book:0, publish:0, patients:0, settings:0, users:0, audit:0, crew:1 } };
 async function runSelfTest(){
   const res = [], add = (name, pass, detail = '') => res.push({ name, pass, detail });
   const denied = async fn => { try { await fn(); return false; } catch(e){ return !!(e && (e.code === 'permission-denied' || /permission|insufficient/i.test(String(e.message || '')))); } };
@@ -6532,7 +6532,6 @@ function printDay(date){
   audit('knjiga.tisk', { dan:date });
   window.print();
 }
-
 /* =====================================================================
    VMESNIK: skeniranje naloga (pregled prebranega) in tisk dopolnil na nalog; nastavitve tiska
    ===================================================================== */
@@ -6764,7 +6763,6 @@ function nsErrHTML(m){
   return `<div class="banner" style="background:var(--warn-soft);color:var(--warn)"><span>${IC.info}</span><div>${esc(m.err)}
     <div class="row" style="gap:6px;margin-top:8px">${m.png && m.step === 'in' ? '<button type="button" class="btn sm" data-act="nsRetry">Poskusi znova</button><button type="button" class="btn sm primary" data-act="nsManual">Vnesi ročno ob sliki</button>' : ''}${m.rep ? '<button type="button" class="btn sm" data-act="nsReport">Kopiraj poročilo o napaki</button>' : ''}</div></div></div>`;
 }
-
 /* ============================================================================
    HITRI VNOS IN PONAVLJANJE: dispečerjev žargon v prevoz, kopiranje prevozov z drugega dne, ponovitev prevoza za naslednje dni
    Dispečer na papirju piše kratko (»Novak, Dobova 25, OI LJ, 8:00«). Hitri vnos razbere ime, naslov OD, cilj DO, uro in način;
@@ -6936,7 +6934,6 @@ function repeatRide(date, rideId, how){
   if (done.length) save();
   return { n:done.length, dates:done, tried:dates.length };
 }
-
 /* =====================================================================
    OBJAVA RAZPOREDA, STATUSI PREVOZOV (dispečer) IN APLIKACIJA ZA POSADKE (voznik, spremljevalec)
    Tok: dispečer "Objavi razpored" → crew/{datum}_{uid} (vsak član posadke vidi samo svoj razpored) in runs/{datum}_{vozilo}.
@@ -6957,6 +6954,106 @@ const staffOfDuty = d => S.staff.find(s => s.id === d.staffId) || S.staff.find(s
 const hashStr = str => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
 const timeOf = iso => { if (!iso) return '–'; const d = new Date(iso); return isNaN(d) ? '–' : `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
+/* ---------- Obvestila na napravi (voznik in spremljevalec) ----------
+   Obvestilo se pokaže ob objavi razporeda, ob novih odvozih med dnevom in ob vsaki spremembi
+   (ura, vozilo, posadka). Obvestilo pripravi aplikacija sama, ko prejme spremembo iz baze;
+   zato deluje, dokler je aplikacija nameščena in teče (tudi v ozadju). Za obvestila, ko je
+   aplikacija popolnoma zaprta, bi potrebovali strežnik za potisna sporočila (FCM). */
+const NOTIF = {
+  supported(){ return typeof window !== 'undefined' && 'Notification' in window; },
+  pref(){ try { const p = JSON.parse(store.get('kp.notif') || '{}'); return p && typeof p === 'object' ? p : {}; } catch(e){ return {}; } },
+  savePref(p){ store.set('kp.notif', JSON.stringify({ ...this.pref(), ...p })); },
+  permission(){ try { return this.supported() ? Notification.permission : 'unsupported'; } catch(e){ return 'unsupported'; } },
+  enabled(){ return this.supported() && this.pref().on !== false && this.permission() === 'granted'; },
+  seenKey(date){ return 'kp.notif.seen.' + date; },
+  seen(date){ return store.get(this.seenKey(date)); },
+  markSeen(date, sig){ store.set(this.seenKey(date), sig); },
+  async ask(){
+    if (!this.supported()){ toast('Ta brskalnik ne podpira obvestil. Na iPhonu aplikacijo dodaj na domači zaslon (iOS 16.4 ali novejši).'); return; }
+    let p = this.permission();
+    if (p === 'default'){ try { p = await Notification.requestPermission(); } catch(e){} }
+    if (p !== 'granted'){ toast('Obvestila so v brskalniku zavrnjena. Dovoli jih v nastavitvah strani.'); scheduleRender(); return; }
+    this.savePref({ on:true });
+    toast('Obvestila so vklopljena');
+    this.send('Obvestila so vklopljena', 'Ko dispečer objavi razpored ali ga spremeni, dobiš obvestilo.', 'preizkus');
+    scheduleRender();
+  },
+  async send(title, body, tag){
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.ready){
+        const reg = await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 1500))]);
+        if (reg && reg.showNotification){
+          await reg.showNotification(title, { body, tag, lang:'sl', icon:'icons/icon-192.png', badge:'icons/icon-32.png', data:{ url:location.pathname + location.search + '#moji' } });
+          return true;
+        }
+      }
+    } catch(e){}
+    try { new Notification(title, { body, tag }); return true; } catch(e){ return false; }
+  }
+};
+const datePrefix = date => { const t = todayStr(); return date === t ? '' : date === addDays(t, 1) ? 'Jutri: ' : date === addDays(t, -1) ? 'Včeraj: ' : fmtShort(date) + ': '; };
+const slN = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : (n === 3 || n === 4) ? few : many;
+const crewSig = doc => JSON.stringify([doc.vehId, doc.vehName, doc.depart, doc.names,
+  Object.entries(doc.rides || {}).map(([id, r]) => [id, r.nr, r.pickT, r.dropT, r.time, r.name, r.from, r.to, r.mode, r.note]).sort(),
+  (doc.trips || []).map(t => [t.kind, t.depart, (t.stops || []).map(s => s.t).join('|')])]);
+function crewNotifMsgs(date, oldDoc, doc){
+  const pre = datePrefix(date);
+  if (!doc) return oldDoc ? [{ title:pre + 'Razpored preklican', body:'Razpored za ta dan je umaknjen.', tag:'kp-crew-' + date }] : [];
+  if (!oldDoc){
+    const n = Object.keys(doc.rides || {}).length;
+    return [{ title:pre + 'Razpored je objavljen', body:`${doc.vehName || 'Vozilo'} · ${n} ${slN(n, 'prevoz', 'prevoza', 'prevozi', 'prevozov')}${doc.depart ? ', štart ' + doc.depart : ''}`, tag:'kp-crew-' + date }];
+  }
+  const o = oldDoc.rides || {}, nw = doc.rides || {}, added = [], changed = [], removed = [];
+  Object.keys(nw).forEach(id => {
+    const a = o[id], b = nw[id];
+    if (!a) added.push(b);
+    else if (a.pickT !== b.pickT || a.dropT !== b.dropT || a.time !== b.time || a.from !== b.from || a.to !== b.to || a.mode !== b.mode || a.note !== b.note) changed.push(b);
+  });
+  Object.keys(o).forEach(id => { if (!nw[id]) removed.push(o[id]); });
+  const parts = [];
+  if (added.length) parts.push(`${added.length} ${slN(added.length, 'nov prevoz', 'nova prevoza', 'novi prevozi', 'novih prevozov')}${added[0] ? ': ' + [added[0].pickT, added[0].name].filter(Boolean).join(' ') : ''}`);
+  if (changed.length) parts.push(`${changed.length} ${slN(changed.length, 'sprememba', 'spremembi', 'spremembe', 'sprememb')}: ` + changed.slice(0, 2).map(r => [r.pickT, r.name].filter(Boolean).join(' ')).join(', '));
+  if (removed.length) parts.push(`${removed.length} ${slN(removed.length, 'prevoz umaknjen', 'prevoza umaknjena', 'prevozi umaknjeni', 'prevozov umaknjenih')}`);
+  if (oldDoc.vehName !== doc.vehName || (oldDoc.names || []).join('|') !== (doc.names || []).join('|')) parts.push(`posadka/vozilo: ${doc.vehName || ''} ${(doc.names || []).join(', ')}`.trim());
+  if (oldDoc.depart !== doc.depart) parts.push(`štart ob ${doc.depart || '–'}`);
+  if (!parts.length) return [];
+  return [{ title:pre + 'Razpored je posodobljen', body:parts.join(' · '), tag:'kp-crew-' + date }];
+}
+function crewNotify(date, oldDoc, doc){
+  if (!ME || !isCrew() || !NOTIF.supported()) return;
+  const sig = doc ? crewSig(doc) : '', seen = NOTIF.seen(date);
+  if (seen === null){
+    // prvi stik s tem dnem: brez obvestila, razen če je razpored prispel po odprtju aplikacije (objava med dnevom)
+    NOTIF.markSeen(date, sig);
+    if (!doc || Date.now() - (CREW.startedAt || 0) < 8000 || !NOTIF.enabled()) return;
+    crewNotifMsgs(date, null, doc).forEach(m => NOTIF.send(m.title, m.body, m.tag));
+    return;
+  }
+  if (seen === sig) return;
+  NOTIF.markSeen(date, sig);
+  if (!NOTIF.enabled()) return;
+  crewNotifMsgs(date, oldDoc, doc).forEach(m => NOTIF.send(m.title, m.body, m.tag));
+}
+function updateUserRoleLabel(){
+  if (!ME) return;
+  const el = $('#uRole'); if (!el) return;
+  if (!isCrew()){ el.textContent = ROLES[ME.role] || ME.role; return; }
+  const date = Object.keys(CREW.docs).sort().find(d => CREW.docs[d] && CREW.docs[d].roles && CREW.docs[d].roles[ME.id]);
+  const r = date ? CREW.docs[date].roles[ME.id] : '';
+  if (!r){ el.textContent = ROLES[ME.role] || ME.role; return; }
+  el.textContent = (date === todayStr() ? 'Danes: ' : fmtShort(date) + ': ') + (CREW_DAY_ROLES[r] || r);
+}
+function notificationCardHTML(){
+  const p = NOTIF.permission(), on = NOTIF.enabled();
+  const st = on ? '<span class="chip ok">vklopljena</span>' : p === 'denied' ? '<span class="chip bad">zavrnjena</span>' : p === 'unsupported' ? '<span class="chip">niso na voljo</span>' : '<span class="chip">izklopljena</span>';
+  return `<details class="card card-pad" style="margin-top:10px"><summary><b>Obvestila</b> ${st}</summary>
+    <div class="stack" style="gap:10px;margin-top:10px">
+    <p class="hint" style="margin:0">Obvestilo dobiš, ko dispečer objavi razpored, ko so med dnevom razdeljeni novi odvozi in ob vsaki spremembi (ura, vozilo, posadka).</p>
+    <p class="hint" style="margin:0">Na iPhonu deluje, če je aplikacija dodana na domači zaslon (iOS 16.4 ali novejši). Obvestila prispejo, ko je aplikacija nameščena in teče v ozadju; če je popolnoma zaprta, bi za obvestila potrebovali strežnik za potisna sporočila.</p>
+    <div class="row" style="gap:6px">${on ? '<button type="button" class="btn sm" data-act="notifTest">Preizkusi obvestilo</button><button type="button" class="btn sm ghost" data-act="notifOff">Izklopi</button>' : (p === 'denied' ? '<span class="hint">Dovoli obvestila v nastavitvah brskalnika za to stran, nato osveži.</span>' : '<button type="button" class="btn sm primary" data-act="notifOn">Vklopi obvestila</button>')}</div>
+    </div></details>`;
+}
+
 /* ---------- Objava ---------- */
 function planSig(date){
   const plan = computePlan(date);
@@ -6976,8 +7073,16 @@ async function publishDay(date){
   for (const c of plan.crews){
     if (!c.trips.length) continue;
     const members = [c.driver, ...c.escorts, ...(c.helpers || [])], staffs = members.map(staffOfDuty);
-    members.forEach((m, i) => { if (!(staffs[i] && staffs[i].userId)) noAccount.add(m.name); });
     const uids = [...new Set(staffs.map(s => s && s.userId).filter(Boolean))];
+    /* Vloga v posadki za ta dan: voznik vozi, spremljevalec spremlja. Račun ni vezan na vlogo,
+       zato se v aplikaciji posadke pokaže tisto, kar je dispečer izbral za ta dan. */
+    const roles = {}, crewRoles = [];
+    members.forEach((m, i) => {
+      const r = i === 0 ? 'voznik' : (i <= c.escorts.length ? 'spremljevalec' : ((m.role === 'student' || m.role === 'dijak') ? m.role : 'spremljevalec'));
+      crewRoles.push({ name:m.name, role:r });
+      const uid = staffs[i] && staffs[i].userId; if (uid) roles[uid] = r;
+      if (!uid) noAccount.add(m.name);
+    });
     const key = date + '_' + c.id, rides = {}, trips = [];
     c.trips.forEach(t => {
       t.rides.forEach(r => {
@@ -6989,14 +7094,14 @@ async function publishDay(date){
       });
       trips.push({ id:t.id, kind:t.kind, anchor:tripTitle(t) || t.anchor.label || '', depart:fmtT(t.depart), est:!!(t.ev && t.ev.nEst), stops:t.stopsAbs.map(s => ({ t:fmtT(s.t), type:s.type, label:s.pt.label || (s.type === 'do' && t.kind === 'to' ? (t.anchor.label || '') : ''), rideIds:(s.people || []).filter(Boolean).map(r => r.id) })) });
     });
-    runs.push({ key, vehId:c.id, vehName:c.vehicle.name, uids, names:members.map(m => m.name), rides, trips, depart:fmtT(c.firstDepart), rideIds:Object.keys(rides) });
+    runs.push({ key, vehId:c.id, vehName:c.vehicle.name, uids, names:members.map(m => m.name), roles, crewRoles, rides, trips, depart:fmtT(c.firstDepart), rideIds:Object.keys(rides) });
   }
   if (!runs.length) return { ok:false, msg:'Ni posadke s prevozi. Najprej sestavi razpored.' };
   const prev = (S.published[date] && S.published[date].runs) || [];
   const runJobs = [], crewJobs = [];
   for (const r of runs){
     runJobs.push(DB.set('runs/' + r.key, { date, vehId:r.vehId, vehName:r.vehName, uids:r.uids, names:r.names, rideIds:r.rideIds, at, by:ME.name }));
-    r.uids.forEach(u => crewJobs.push(DB.set('crew/' + date + '_' + u, { date, vehId:r.vehId, vehName:r.vehName, runKey:r.key, uid:u, uids:r.uids, names:r.names, depart:r.depart, trips:r.trips, rides:r.rides, at, by:ME.name })));
+    r.uids.forEach(u => crewJobs.push(DB.set('crew/' + date + '_' + u, { date, vehId:r.vehId, vehName:r.vehName, runKey:r.key, uid:u, uids:r.uids, names:r.names, roles:r.roles, crewRoles:r.crewRoles, depart:r.depart, trips:r.trips, rides:r.rides, at, by:ME.name })));
   }
   // posadke, ki jih novi razpored ne vsebuje več
   prev.forEach(o => {
@@ -7077,10 +7182,11 @@ function liveRows(date){
 }
 
 /* ---------- Posadka: stanje in dejanja ---------- */
-const CREW = { docs:{}, evs:{}, unsubs:[], evUnsub:{}, ready:false, date:null, err:'' };
+const CREW = { docs:{}, evs:{}, unsubs:[], evUnsub:{}, ready:false, date:null, err:'', startedAt:0 };
 function startCrew(){
   stopCrew();
   const today = todayStr(), ds = [addDays(today, -1), today, addDays(today, 1)];
+  CREW.startedAt = Date.now();
   ds.forEach(d => CREW.unsubs.push(DB.watchDoc('crew/' + d + '_' + ME.id, doc => onCrewDoc(d, doc))));
   CREW.date = today;
 }
@@ -7090,11 +7196,12 @@ function stopCrew(){
   CREW.docs = {}; CREW.evs = {};
 }
 function onCrewDoc(d, doc){
+  crewNotify(d, CREW.docs[d], doc || null);
   if (doc && doc.runKey){
     CREW.docs[d] = doc;
     if (!CREW.evUnsub[doc.runKey]) CREW.evUnsub[doc.runKey] = DB.watchCol('runs/' + doc.runKey + '/events', ch => onCrewEvents(doc.runKey, ch));
   } else delete CREW.docs[d];
-  CREW.ready = true; scheduleRender();
+  CREW.ready = true; updateUserRoleLabel(); scheduleRender();
 }
 function onCrewEvents(key, ch){
   const m = CREW.evs[key] = CREW.evs[key] || {};
@@ -7117,7 +7224,6 @@ async function sendStatus(date, rideId, status, opts = {}){
   catch(err){ console.error(err); toast('Pošiljanje ni uspelo. Poskusi znova.'); return false; }
 }
 const navUrl = addr => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent((addr || '') + ', Slovenija');
-
 /* ============================================================================
    INTERAKTIVNI ZEMLJEVID (brez zunanjih knjižnic)
    - povleci (miška / prst), povečaj (kolešček, dvojni klik ali dotik, dva prsta, gumba +/−, tipke), cela pot, čez cel zaslon
@@ -7427,7 +7533,6 @@ const MAP = (() => {
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && M.full){ const m = [...M.inst].find(x => x.key === M.full); const b = m && m.el.querySelector('[data-mc="full"]'); if (b) b.click(); } });
   return Object.assign(M, { html, mountAll, update, focus, cfg, tilesOn, px, ll });
 })();
-
 /* =====================================================================
    VMESNIK: tisk knjige za mesec (pogovorno okno) in skeniranje strani papirne knjige (pregled z označbami nejasnega)
    ===================================================================== */
@@ -7939,7 +8044,6 @@ if (typeof document !== 'undefined' && document.addEventListener){
     else if (b === 'date'){ m.date = t.value; m.dateTouched = true; m.dateSrc = 'user'; if (!m.doneTouched) { m.done = bsDateOk(m.date) && m.date < todayStr(); const cb = document.querySelector('[data-bs=done]'); if (cb) cb.checked = m.done; } bsPaintDate(m); }
   });
 }
-
 /* v2_12_1: točka reševalne postaje, ustanove ali klinike: izbira na zemljevidu in iskanje po naslovu (Nastavitve → Klinike).
    Ročna točka ima vedno prednost pred točko iz OpenStreetMap in pred vgrajeno približno točko in se nikoli ne prepiše.
    Vgrajena ustanova (npr. SB Novo mesto) in postaja: točka se shrani v S.placeGeo (natančnost »rocno«). Lastna ustanova ali klinika: v njen vpis (lat, lon). */
@@ -8211,7 +8315,6 @@ function addrFileCard(){
     <div class="row"><input type="file" id="addrJsonFile" accept=".json,application/json,.csv,text/csv,text/plain" style="max-width:320px" aria-label="Naloži naslovi.json"><button type="button" class="btn sm" data-act="exportAddr">Prenesi naslovi.json</button></div>
     ${msg ? `<p class="hint" style="margin:0" role="status"><span class="chip ${msg.err ? 'bad' : msg.warn ? 'warn' : 'ok'}">${msg.err ? 'napaka' : 'uvoz'}</span> ${esc(msg.t)}</p>` : ''}</div>`;
 }
-
 /* =====================================================================
    v2_13: UKAZ ZA NASLOVE = GURS REGISTER NASLOVOV (lokalni indeks)
    Zakaj: točka hišnega naslova iz uradnega registra (GURS, Register naslovov, CC BY 4.0) je natančnejša od središča naselja ali
@@ -8798,7 +8901,6 @@ async function importGursFile(f){
   UI.gursMsg = { t:m, warn:!r.kept }; toast('Register naslovov uvožen'); rerender();
 }
 const looksGurs = head => /HS_STEVILKA|NASELJE_NAZIV|OBCINA_NAZIV|ULICA_NAZIV|GURS Register naslovov/i.test(String(head || ''));
-
 /* =====================================================================
    DOGODKI, PRIJAVA, ZAČETNI PODATKI, ZAGON
    ===================================================================== */
@@ -9153,6 +9255,23 @@ document.addEventListener('click', async e => {
     case 'clearLearned': S.addrBook = []; save(); rerender(); toast('Naučeni naslovi izbrisani'); break;
     case 'delUser': { const u = USERS.find(x => x.id === el.dataset.id); USERS = USERS.filter(x => x.id !== el.dataset.id); S.staff.forEach(s => { if (s.userId === el.dataset.id) s.userId = ''; }); saveUsers(); audit('uporabnik.izbrisan', { uporabnik:u && u.username }); save(); rerender(); break; }
     case 'reloadUsers': await loadRemoteUsers(); rerender(); break;
+    case 'notifOn': await NOTIF.ask(); break;
+    case 'notifOff': NOTIF.savePref({ on:false }); toast('Obvestila izklopljena'); scheduleRender(); break;
+    case 'notifTest': { const ok = await NOTIF.send('Preizkusno obvestilo', 'Obvestila delujejo. Tako boš obveščen ob objavi ali spremembi razporeda.', 'preizkus'); if (!ok) toast('Obvestila niso vklopljena (dovoli jih v brskalniku).'); break; }
+    case 'crewToPosadka': {
+      if (!isAdmin()) break;
+      const todo = BACKEND === 'firebase' ? USERS_REMOTE.filter(u => isCrewRole(u.role) && u.role !== 'posadka') : USERS.filter(u => isCrewRole(u.role) && u.role !== 'posadka');
+      if (!todo.length){ toast('Vsi računi posadke so že »posadka«'); break; }
+      for (const u of todo){
+        if (BACKEND === 'firebase') await DB.patch('users/' + u.id, { set:{ role:'posadka' }, del:[], n:1 });
+        else u.role = 'posadka';
+      }
+      if (BACKEND !== 'firebase') saveUsers();
+      audit('uporabnik.vloga', { vloga:'posadka', stevilo:todo.length });
+      if (BACKEND === 'firebase') await loadRemoteUsers();
+      rerender(); toast(`Spremenjenih računov: ${todo.length}`);
+      break;
+    }
     case 'selfTest': { UI.selfTest = { running:true }; rerender(); const results = await runSelfTest(); UI.selfTest = { running:false, results, at:Date.now() }; audit('varnostni.preizkus', { neuspesnih:results.filter(r => r.pass === false).length }); rerender(); break; }
     case 'loadAudit': await loadAudit(); break;
     case 'rmLogo': store.del('kp.logo.' + el.dataset.k); fillLogos(); rerender(); break;
@@ -9475,7 +9594,7 @@ async function login(u){
   $('#auth').hidden = true; $('#app').hidden = false;
   document.body.dataset.role = ME.role; $('#app').classList.toggle('crewmode', isCrew());
   $('#crewLogos').hidden = !isCrew();
-  $('#uName').textContent = ME.name; $('#uRole').textContent = ROLES[ME.role] || ME.role; $('#avatar').textContent = (ME.name || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  $('#uName').textContent = ME.name; updateUserRoleLabel(); $('#avatar').textContent = (ME.name || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
   fillLogos();
   const d = new Date(); UI.month = { y:d.getFullYear(), m:d.getMonth() };
   UI.date = todayStr(); UI.dDate = d.getHours() >= 12 ? addDays(todayStr(), 1) : todayStr(); UI.lDate = todayStr();

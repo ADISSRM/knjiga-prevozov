@@ -352,6 +352,23 @@ document.addEventListener('click', async e => {
     case 'clearLearned': S.addrBook = []; save(); rerender(); toast('Naučeni naslovi izbrisani'); break;
     case 'delUser': { const u = USERS.find(x => x.id === el.dataset.id); USERS = USERS.filter(x => x.id !== el.dataset.id); S.staff.forEach(s => { if (s.userId === el.dataset.id) s.userId = ''; }); saveUsers(); audit('uporabnik.izbrisan', { uporabnik:u && u.username }); save(); rerender(); break; }
     case 'reloadUsers': await loadRemoteUsers(); rerender(); break;
+    case 'notifOn': await NOTIF.ask(); break;
+    case 'notifOff': NOTIF.savePref({ on:false }); toast('Obvestila izklopljena'); scheduleRender(); break;
+    case 'notifTest': { const ok = await NOTIF.send('Preizkusno obvestilo', 'Obvestila delujejo. Tako boš obveščen ob objavi ali spremembi razporeda.', 'preizkus'); if (!ok) toast('Obvestila niso vklopljena (dovoli jih v brskalniku).'); break; }
+    case 'crewToPosadka': {
+      if (!isAdmin()) break;
+      const todo = BACKEND === 'firebase' ? USERS_REMOTE.filter(u => isCrewRole(u.role) && u.role !== 'posadka') : USERS.filter(u => isCrewRole(u.role) && u.role !== 'posadka');
+      if (!todo.length){ toast('Vsi računi posadke so že »posadka«'); break; }
+      for (const u of todo){
+        if (BACKEND === 'firebase') await DB.patch('users/' + u.id, { set:{ role:'posadka' }, del:[], n:1 });
+        else u.role = 'posadka';
+      }
+      if (BACKEND !== 'firebase') saveUsers();
+      audit('uporabnik.vloga', { vloga:'posadka', stevilo:todo.length });
+      if (BACKEND === 'firebase') await loadRemoteUsers();
+      rerender(); toast(`Spremenjenih računov: ${todo.length}`);
+      break;
+    }
     case 'selfTest': { UI.selfTest = { running:true }; rerender(); const results = await runSelfTest(); UI.selfTest = { running:false, results, at:Date.now() }; audit('varnostni.preizkus', { neuspesnih:results.filter(r => r.pass === false).length }); rerender(); break; }
     case 'loadAudit': await loadAudit(); break;
     case 'rmLogo': store.del('kp.logo.' + el.dataset.k); fillLogos(); rerender(); break;
@@ -674,7 +691,7 @@ async function login(u){
   $('#auth').hidden = true; $('#app').hidden = false;
   document.body.dataset.role = ME.role; $('#app').classList.toggle('crewmode', isCrew());
   $('#crewLogos').hidden = !isCrew();
-  $('#uName').textContent = ME.name; $('#uRole').textContent = ROLES[ME.role] || ME.role; $('#avatar').textContent = (ME.name || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  $('#uName').textContent = ME.name; updateUserRoleLabel(); $('#avatar').textContent = (ME.name || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
   fillLogos();
   const d = new Date(); UI.month = { y:d.getFullYear(), m:d.getMonth() };
   UI.date = todayStr(); UI.dDate = d.getHours() >= 12 ? addDays(todayStr(), 1) : todayStr(); UI.lDate = todayStr();

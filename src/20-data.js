@@ -253,8 +253,11 @@ const VEH_TABLE = [
 ];
 
 /* ---------- Vloge, statusi prevoza, barve pacientov ---------- */
-const ROLES = { skrbnik:'Skrbnik', dispecer:'Dispečer', voznik:'Voznik', spremljevalec:'Spremljevalec' };
-const isCrewRole = r => r === 'voznik' || r === 'spremljevalec';
+/* Račun posadke ni vezan na eno vlogo: kdo je tisti dan voznik in kdo spremljevalec, določi dispečer
+   pri »Zaposleni na delu«. Stara računa voznik/spremljevalec ostaneta veljavna (ista pravica »crew«). */
+const ROLES = { skrbnik:'Skrbnik', dispecer:'Dispečer', posadka:'Posadka (voznik/spremljevalec)', voznik:'Voznik', spremljevalec:'Spremljevalec' };
+const isCrewRole = r => r === 'voznik' || r === 'spremljevalec' || r === 'posadka';
+const CREW_DAY_ROLES = { voznik:'Voznik', spremljevalec:'Spremljevalec', student:'Študent', dijak:'Dijak' };
 /* Potek prevoza. Voznik pritisne naslednji korak, čas se zapiše samodejno. */
 const STATUSI = {
   nova:{ l:'Vpisan', s:'Vpisan', tone:'' },
@@ -322,6 +325,7 @@ function defaultState(){
 const PERM = {
   skrbnik:['book','publish','patients','staff','settings','users','audit'],
   dispecer:['book','publish','patients','staff'],
+  posadka:['crew'],
   voznik:['crew'],
   spremljevalec:['crew']
 };

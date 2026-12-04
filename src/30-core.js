@@ -180,7 +180,7 @@ async function makeUser(username, name, role, pw, extra={}){
 }
 const isAdmin = () => !!(ME && ME.role === 'skrbnik');
 const can = a => !!(ME && (PERM[ME.role] || []).includes(a));
-const isCrew = () => !!(ME && (ME.role === 'voznik' || ME.role === 'spremljevalec'));
+const isCrew = () => !!(ME && isCrewRole(ME.role));
 let lastActivity = Date.now();
 ['click','keydown','input','touchstart'].forEach(ev => document.addEventListener(ev, () => { lastActivity = Date.now(); }, { passive:true }));
 const idleLimit = () => ((S && S.settings && S.settings.idleMin) || 30) * 60000;
