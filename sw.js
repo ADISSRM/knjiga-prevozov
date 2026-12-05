@@ -17,7 +17,9 @@ self.addEventListener('push', e => {
   const d = j.data || {}, n = j.notification || (j.webpush && j.webpush.notification) || {};
   const title = d.title || n.title || j.title || 'Knjiga prevozov';
   const body = d.body || n.body || j.body || '';
-  const tag = d.tag || n.tag || 'kp-crew';
+  /* Vsako sporočilo dobi svojo oznako: iOS ob zamenjavi obvestila z ISTO oznako
+     včasih ne opozori znova (obvestilo se tiho zamenja, brez zvoka in pasice). */
+  const tag = String(d.tag || n.tag || 'kp-crew') + '-' + Date.now();
   const url = d.url || (n.data && n.data.url) || './#moji';
   e.waitUntil(self.registration.showNotification(String(title), {
     body: String(body), tag: String(tag), lang: 'sl',

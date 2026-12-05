@@ -85,6 +85,10 @@ exports.notifyCrewChange = onDocumentWritten('crew/{docId}', async (event) => {
   const date = (after && after.date) || (before && before.date) || '';
   const tag = 'kp-crew-' + (date || docId);
 
+  /* Dnevnik: brez te vrstice v Firebase → Functions → Logs ni mogoče ugotoviti, ali je
+     strežnik sporočilo res oddal in kaj je odgovoril Apple (primer: registration-token-not-registered). */
+  console.log('notifyCrewChange', { docId, uid, zetonov: list.length, naslov: msg.title, besedilo: msg.body });
+
   const resp = await getMessaging().sendEachForMulticast({
     tokens: list,
     notification: { title: msg.title, body: msg.body },
@@ -107,12 +111,16 @@ exports.notifyCrewChange = onDocumentWritten('crew/{docId}', async (event) => {
   // počisti neveljavne žetone (samo tiste, ki res ne delujejo več)
   const ref = db.collection('users').doc(uid);
   const patch = {};
+  const napake = [];
   resp.responses.forEach((r, i) => {
     if (r.success) return;
     const code = r.error && r.error.code ? r.error.code : '';
+    napake.push(code || 'napaka');
     if (code !== 'messaging/invalid-registration-token' && code !== 'messaging/registration-token-not-registered') return;
     if (list[i] === user.fcmToken) patch.fcmToken = null;
     else if (list[i] === user.webToken) patch.webToken = null;
   });
-  if (Object.keys(patch).length) await ref.update(patch);
+  /* Dnevnik: uspeh = Apple/FCM je sporočilo sprejel; neuspeh = žeton je mrtev in ga je treba obnoviti. */
+  console.log('notifyCrewChange poslano', { docId, uid, uspeh: resp.successCount, neuspeh: resp.failureCount, kode: napake });
+  if (Object.keys(patch).length){ console.log('notifyCrewChange pociscen zeton', { uid, polja: Object.keys(patch) }); await ref.update(patch); }
 });

@@ -755,6 +755,14 @@ let webPushAt = 0;
    ločenega /push/firebase-messaging-sw.js. */
 const pushSWURL = () => new URL('sw.js', document.baseURI).pathname;
 const pushScopeURL = () => new URL('./', document.baseURI).pathname;
+/* Naročnino na potisna obvestila, ki je ne uporabljamo več, prekličemo.
+   Mrtva (preklicana) naročnina je na iPhonu najpogostejši vzrok, da sporočila tiho izginejo. */
+async function dropPushSub(reg){
+  try {
+    const s = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+    if (s && s.unsubscribe) await s.unsubscribe();
+  } catch(e){}
+}
 /* Stare ločene registracije za obvestila (firebase-messaging-sw.js, tudi v /push/) odstranimo:
    dve registraciji pomenita dve naročnini in na iPhonu izgubljena obvestila. */
 async function cleanupPushSW(){
@@ -762,7 +770,7 @@ async function cleanupPushSW(){
     const regs = await navigator.serviceWorker.getRegistrations();
     for (const r of regs){
       const u = (r.active && r.active.scriptURL) || (r.waiting && r.waiting.scriptURL) || (r.installing && r.installing.scriptURL) || '';
-      if (/firebase-messaging-sw\.js$/.test(u)){ try { await r.unregister(); } catch(e){} }
+      if (/firebase-messaging-sw\.js$/.test(u)){ await dropPushSub(r); try { await r.unregister(); } catch(e){} }
     }
   } catch(e){}
 }
@@ -791,9 +799,30 @@ async function initWebPush(force){
       if (w) await new Promise(res => { const done = () => { if (w.state === 'activated') res(); }; w.addEventListener('statechange', done); setTimeout(res, 8000); });
       if (!reg.active) await Promise.race([navigator.serviceWorker.ready, new Promise(res => setTimeout(res, 8000))]);
       const msg = M.getMessaging();
+      const subOf = async () => { try { return await reg.pushManager.getSubscription(); } catch(e){ return null; } };
+      /* Naročnina mora obstajati v TEM service workerju (sw.js). iOS jo lahko tiho prekliče;
+         Firebase pa v tem primeru vrne STAR shranjeni žeton, strežnik pošilja vanj in sporočila
+         izginejo – vidijo se le še v aplikaciji. Zato: če naročnine ni (ali je stara več kot
+         7 dni), star žeton izbrišemo in ustvarimo novo naročnino. */
+      const lastRot = Number(store.get('kp.pushRotated') || 0) || 0;
+      let sub = await subOf();
+      if (!sub || Date.now() - lastRot > 7 * 86400000){
+        try { await M.deleteToken(msg); } catch(e){}
+        await dropPushSub(reg);
+        store.set('kp.pushRotated', String(Date.now()));
+        sub = await subOf();
+      }
       /* getToken ob vsakem klicu vrne veljavni žeton; če ga je iOS zamenjal, se novi vpiše v bazo. */
-      const token = await M.getToken(msg, { vapidKey:key, serviceWorkerRegistration:reg });
-      if (token){ await window.onFcmToken(token, 'web'); setState('ok'); }
+      let token = null;
+      try { token = await M.getToken(msg, { vapidKey:key, serviceWorkerRegistration:reg }); }
+      catch(err){
+        /* drugi poskus z novo naročnino (okvarjen žeton se ne popravi sam) */
+        try { await M.deleteToken(msg); } catch(e){}
+        await dropPushSub(reg);
+        token = await M.getToken(msg, { vapidKey:key, serviceWorkerRegistration:reg });
+      }
+      sub = await subOf();
+      if (token && sub){ await window.onFcmToken(token, 'web'); setState('ok'); }
       else setState('error');
     } finally { webPushBusy = false; }
   } catch(e){ webPushBusy = false; setState('error'); console.warn('Web Push', e); }
