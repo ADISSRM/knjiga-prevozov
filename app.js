@@ -1,5 +1,5 @@
-/* Žig različice: 638191e7d3 (sestavljeno z build-app.js) */
-window.KP_BUILD = '638191e7d3';
+/* Žig različice: 453ba8ad43 (sestavljeno z build-app.js) */
+window.KP_BUILD = '453ba8ad43';
 'use strict';
 /* =====================================================================
    PODATKI: naselja Občine Brežice, ustanove, privzete nastavitve
@@ -7369,8 +7369,8 @@ function resumeSync(){
     try { if (BACKEND === 'firebase' && ME && typeof SY !== 'undefined' && !SY.started && typeof startSync === 'function') startSync(); } catch(e){}
     // crew: vedno obnovi poslušalce (WebView lahko po spanju izgubi povezavo) in primerjaj s strežnikom
     try { if (ME && isCrew()){ crewWatch(); refreshCrewDocs(); } } catch(e){}
-    // potisni žeton na iPhonu: poskusi znova ob vsaki vrnitvi, dokler ni vpisan
-    try { if (ME && isCrew() && NOTIF.pushState !== 'ok' && typeof initWebPush === 'function') initWebPush(); } catch(e){}
+    // potisni žeton na iPhonu: ob vsaki vrnitvi preveri, ali je še veljaven (iOS ga lahko tiho zamenja)
+    try { if (ME && isCrew() && typeof initWebPush === 'function') initWebPush(); } catch(e){}
   }, 250);
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resumeSync(); });
@@ -9781,7 +9781,7 @@ async function login(u){
   const h = (location.hash || '').slice(1); UI.view = isCrew() ? 'moji' : (STAFF_VIEWS.includes(h) ? h : 'knjiga');
   applyTheme();
   audit('prijava', {});
-    if (isCrew()){ startCrew(); render(); initWebPush(); }
+    if (isCrew()){ startCrew(); render(); initWebPush(true); }
     else { render(); await startSync(); loadRemoteUsers(); render(); }
 }
 async function logout(msg = ''){
@@ -9809,20 +9809,25 @@ function applyTheme(force){
    Na iPhonu Web Push deluje le, ko je aplikacija dodana na domači zaslon (iOS 16.4+) in ko je
    v config.js vpisan Web Push ključ (VAPID) iz Firebase konzole. */
 let webPushBusy = false;
-/* Service worker za potisna obvestila ima svoj obseg (/push/), da ne zamenja service workerja
-   za delo brez povezave (sw.js). Prej sta se borila za isti obseg. */
-const pushSWURL = () => new URL('push/firebase-messaging-sw.js', document.baseURI).pathname;
-const pushScopeURL = () => new URL('push/', document.baseURI).pathname;
+let webPushAt = 0;
+/* Za delo brez povezave IN za potisna obvestila je en sam service worker: sw.js z obsegom /.
+   Na iPhonu je to bistveno: obvestilo prikaže le service worker, ki ima naročnino, in vsak
+   dogodek push mora takoj prikazati vidno obvestilo (glej sw.js). Zato ne registriramo več
+   ločenega /push/firebase-messaging-sw.js. */
+const pushSWURL = () => new URL('sw.js', document.baseURI).pathname;
+const pushScopeURL = () => new URL('./', document.baseURI).pathname;
+/* Stare ločene registracije za obvestila (firebase-messaging-sw.js, tudi v /push/) odstranimo:
+   dve registraciji pomenita dve naročnini in na iPhonu izgubljena obvestila. */
 async function cleanupPushSW(){
   try {
     const regs = await navigator.serviceWorker.getRegistrations();
     for (const r of regs){
       const u = (r.active && r.active.scriptURL) || (r.waiting && r.waiting.scriptURL) || (r.installing && r.installing.scriptURL) || '';
-      if (/firebase-messaging-sw\.js$/.test(u) && !/\/push\//.test(u)){ try { await r.unregister(); } catch(e){} }
+      if (/firebase-messaging-sw\.js$/.test(u)){ try { await r.unregister(); } catch(e){} }
     }
   } catch(e){}
 }
-async function initWebPush(){
+async function initWebPush(force){
   const setState = st => { if (NOTIF.pushState !== st){ NOTIF.pushState = st; try { scheduleRender(); } catch(e){} } };
   try {
     if (BACKEND !== 'firebase' || !ME || !DB) return;
@@ -9831,6 +9836,8 @@ async function initWebPush(){
     const key = (typeof KPC !== 'undefined' && KPC.webPush && KPC.webPush.vapidKey) || '';
     if (!key || /VSTAVI|YOUR_/i.test(key)){ setState('nokey'); return; }               // brez ključa Web Push ni mogoč
     if (webPushBusy) return;
+    if (!force && Date.now() - webPushAt < 120000) return;                            // ob vrnitvi v aplikacijo ne obremenjuj FCM vsakič
+    webPushAt = Date.now();
     webPushBusy = true;
     try {
       await cleanupPushSW();
@@ -9840,9 +9847,12 @@ async function initWebPush(){
       const base = `https://www.gstatic.com/firebasejs/${KPC.sdkVersion || '10.14.1'}/`;
       const M = await import(base + 'firebase-messaging.js');
       const reg = await navigator.serviceWorker.register(pushSWURL(), { scope:pushScopeURL() });
+      /* Naročnino ustvarimo šele, ko je ta service worker aktiven – sicer je nima kdo prikazati. */
       const w = reg.installing || reg.waiting;
-      if (w) await new Promise(res => { const done = () => { if (w.state === 'activated') res(); }; w.addEventListener('statechange', done); setTimeout(res, 6000); });
+      if (w) await new Promise(res => { const done = () => { if (w.state === 'activated') res(); }; w.addEventListener('statechange', done); setTimeout(res, 8000); });
+      if (!reg.active) await Promise.race([navigator.serviceWorker.ready, new Promise(res => setTimeout(res, 8000))]);
       const msg = M.getMessaging();
+      /* getToken ob vsakem klicu vrne veljavni žeton; če ga je iOS zamenjal, se novi vpiše v bazo. */
       const token = await M.getToken(msg, { vapidKey:key, serviceWorkerRegistration:reg });
       if (token){ await window.onFcmToken(token, 'web'); setState('ok'); }
       else setState('error');
@@ -9850,6 +9860,8 @@ async function initWebPush(){
   } catch(e){ webPushBusy = false; setState('error'); console.warn('Web Push', e); }
 }
 window.addEventListener('kp-resume', () => { if (ME && isCrew()){ initWebPush(); } });
+/* Ob vrnitvi v aplikacijo (iOS lahko naročnino tiho prekine): preveri žeton in ga po potrebi obnovi. */
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ try { if (ME && isCrew()) initWebPush(); } catch(e){} } });
 
 /* ---------- FCM: posreduj konfiguracijo nativni plasti in shrani token ---------- */
 function pushFcmConfig(){
@@ -9870,6 +9882,7 @@ window.onFcmToken = async (token, kind) => {
     const web = kind === 'web';
     const field = web ? 'webToken' : 'fcmToken';
     const stamp = web ? 'webUpdatedAt' : 'fcmUpdatedAt';
+    if (prev && prev[field] === token) return;                                       // žeton je že pravi
     await DB.set('users/' + uid, Object.assign({}, prev || {}, { [field]: token, [stamp]: new Date().toISOString() }));
   } catch(e){ console.warn('onFcmToken save', e); }
 };

@@ -392,8 +392,8 @@ function resumeSync(){
     try { if (BACKEND === 'firebase' && ME && typeof SY !== 'undefined' && !SY.started && typeof startSync === 'function') startSync(); } catch(e){}
     // crew: vedno obnovi poslušalce (WebView lahko po spanju izgubi povezavo) in primerjaj s strežnikom
     try { if (ME && isCrew()){ crewWatch(); refreshCrewDocs(); } } catch(e){}
-    // potisni žeton na iPhonu: poskusi znova ob vsaki vrnitvi, dokler ni vpisan
-    try { if (ME && isCrew() && NOTIF.pushState !== 'ok' && typeof initWebPush === 'function') initWebPush(); } catch(e){}
+    // potisni žeton na iPhonu: ob vsaki vrnitvi preveri, ali je še veljaven (iOS ga lahko tiho zamenja)
+    try { if (ME && isCrew() && typeof initWebPush === 'function') initWebPush(); } catch(e){}
   }, 250);
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resumeSync(); });
