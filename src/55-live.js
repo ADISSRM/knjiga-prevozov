@@ -72,7 +72,7 @@ const NOTIF = {
 const datePrefix = date => { const t = todayStr(); return date === t ? '' : date === addDays(t, 1) ? 'Jutri: ' : date === addDays(t, -1) ? 'Včeraj: ' : fmtShort(date) + ': '; };
 const slN = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : (n === 3 || n === 4) ? few : many;
 const crewSig = doc => JSON.stringify([doc.vehId, doc.vehName, doc.depart, doc.names,
-  Object.entries(doc.rides || {}).map(([id, r]) => [id, r.nr, r.pickT, r.dropT, r.time, r.name, r.from, r.to, r.mode, r.note]).sort(),
+  Object.entries(doc.rides || {}).map(([id, r]) => [id, r.nr, r.pickT, r.dropT, r.time, r.name, r.from, r.to, r.mode, r.note, !!r.canc]).sort(),
   (doc.trips || []).map(t => [t.kind, t.depart, (t.stops || []).map(s => s.t).join('|')])]);
 /* Identiteta dokumenta posadke = vsebina razporeda + oznaka objave (pubAt).
    pubAt se spremeni ob vsaki objavi, tudi ko je razpored enak; takrat posadka dobi novo obvestilo. */
@@ -80,19 +80,22 @@ const crewKey = doc => doc ? crewSig(doc) + '|' + String(doc.pubAt || '') : '';
 function crewNotifMsgs(date, oldDoc, doc){
   const pre = datePrefix(date);
   if (!doc) return oldDoc ? [{ title:pre + 'Razpored preklican', body:'Razpored za ta dan je umaknjen.', tag:'kp-crew-' + date }] : [];
-  const n = Object.keys(doc.rides || {}).length;
+  const n = Object.keys(doc.rides || {}).filter(id => !(doc.rides[id] || {}).canc).length;
   const full = { title:pre + 'Razpored je objavljen', body:`${doc.vehName || 'Vozilo'} · ${n} ${slN(n, 'prevoz', 'prevoza', 'prevozi', 'prevozov')}${doc.depart ? ', štart ' + doc.depart : ''}`, tag:'kp-crew-' + date };
   if (!oldDoc) return [full];
   /* Znova objavljen razpored (tudi nespremenjen) → obvestilo o objavi. */
   const repub = String(doc.pubAt || '') !== String(oldDoc.pubAt || '');
-  const o = oldDoc.rides || {}, nw = doc.rides || {}, added = [], changed = [], removed = [];
+  const o = oldDoc.rides || {}, nw = doc.rides || {}, added = [], changed = [], removed = [], canc = [], uncanc = [];
   Object.keys(nw).forEach(id => {
     const a = o[id], b = nw[id];
     if (!a) added.push(b);
+    else if (!!a.canc !== !!b.canc){ if (b.canc) canc.push(b); else uncanc.push(b); }
     else if (a.pickT !== b.pickT || a.dropT !== b.dropT || a.time !== b.time || a.from !== b.from || a.to !== b.to || a.mode !== b.mode || a.note !== b.note) changed.push(b);
   });
   Object.keys(o).forEach(id => { if (!nw[id]) removed.push(o[id]); });
   const parts = [];
+  if (canc.length) parts.push(`${canc.length} ${slN(canc.length, 'prevoz odpovedan', 'prevoza odpovedana', 'prevozi odpovedani', 'prevozov odpovedanih')}${canc[0] ? ': ' + [canc[0].pickT, canc[0].name].filter(Boolean).join(' ') : ''}`);
+  if (uncanc.length) parts.push(`${uncanc.length} ${slN(uncanc.length, 'prevoz spet velja', 'prevoza spet veljata', 'prevozi spet veljajo', 'prevozov spet velja')}`);
   if (added.length) parts.push(`${added.length} ${slN(added.length, 'nov prevoz', 'nova prevoza', 'novi prevozi', 'novih prevozov')}${added[0] ? ': ' + [added[0].pickT, added[0].name].filter(Boolean).join(' ') : ''}`);
   if (changed.length) parts.push(`${changed.length} ${slN(changed.length, 'sprememba', 'spremembi', 'spremembe', 'sprememb')}: ` + changed.slice(0, 2).map(r => [r.pickT, r.name].filter(Boolean).join(' ')).join(', '));
   if (removed.length) parts.push(`${removed.length} ${slN(removed.length, 'prevoz umaknjen', 'prevoza umaknjena', 'prevozi umaknjeni', 'prevozov umaknjenih')}`);
@@ -144,13 +147,19 @@ function publishState(date){
   const p = S.published[date]; if (!p || !p.at) return 'ni';
   return p.sig === planSig(date) ? 'ok' : 'spremenjeno';
 }
-async function publishDay(date){
+/* opts.quiet = tiho osveževanje dnevnih dokumentov posadke (brez nove objave).
+   Uporabi se, ko dispečer prevoz odpove/prekliče ali izbriše: voznikovo stanje se mora
+   spremeniti takoj, brez ročnega klikanja »Objavi znova«. */
+async function publishDay(date, opts){
   if (!can('publish')) return { ok:false, msg:'Nimaš pravice za objavo.' };
+  const quiet = !!(opts && opts.quiet), prevPub = S.published[date] || null;
   // Počisti predpomnilnik razporeda, da se spremembe (npr. izbrisani prevozi) upoštevajo
   if (typeof PLAN_CACHE !== 'undefined') PLAN_CACHE.clear();
   // pred objavo počakaj na cestne podatke (prvi izračun jih samo zahteva), da so objavljeni časi izračunani po dejanskih cestah
-  computePlan(date); try { await ROUTE.settle(); } catch(e){}
-  const plan = computePlan(date), at = new Date().toISOString();
+  computePlan(date); if (!quiet){ try { await ROUTE.settle(); } catch(e){} }
+  const plan = computePlan(date);
+  const at = quiet && prevPub && prevPub.at ? prevPub.at : new Date().toISOString();
+  const pubAt = quiet && prevPub && (prevPub.pubAt || prevPub.at) ? (prevPub.pubAt || prevPub.at) : at;
   const runs = [], noAccount = new Set(), ridesAssigned = new Set();
   for (const c of plan.crews){
     if (!c.trips.length) continue;
@@ -178,13 +187,23 @@ async function publishDay(date){
     });
     runs.push({ key, vehId:c.id, vehName:c.vehicle.name, uids, names:members.map(m => m.name), roles, crewRoles, rides, trips, depart:fmtT(c.firstDepart), rideIds:Object.keys(rides) });
   }
-  if (!runs.length) return { ok:false, msg:'Ni posadke s prevozi. Najprej sestavi razpored.' };
+  /* Odpovedani prevozi ostanejo v dnevnem dokumentu z oznako canc, da voznik vidi, da je prevoz
+     odpovedan (in ne izgine brez razlage). Izbrisani prevozi v dokumentu ne obstajajo več. */
+  ensureDay(date).forEach(r => {
+    if (!isFilled(r) || !(r.odpovedano || r.status === 'preklicana') || plan.assign[r.id]) return;
+    const hit = rideById(date, r.id); if (!hit) return;
+    const run = runs.find(x => x.key === r.runKey) || null; if (!run || run.rides[r.id]) return;
+    const p = patientById(r.patientId), n = p ? (p.naloge || []).find(x => x.id === r.nalogId) : null;
+    run.rides[r.id] = { nr:hit.nr, name:r.name, time:r.time, from:r.from, to:r.to, phone:r.phone, mode:r.mode, note:r.note || '', dia:r.dia || '', color:p && p.color >= 0 ? p.color : -1,
+      nalog:n ? { v:NALOG_VRSTE[n.vrsta].l, st:n.stevilka } : null, pickT:r.time || '', dropT:'', kind:rideDir(r), canc:true };
+  });
+  if (!runs.length && !quiet) return { ok:false, msg:'Ni posadke s prevozi. Najprej sestavi razpored.' };
   const prev = (S.published[date] && S.published[date].runs) || [];
   const runJobs = [], crewJobs = [];
   for (const r of runs){
     runJobs.push(DB.set('runs/' + r.key, { date, vehId:r.vehId, vehName:r.vehName, uids:r.uids, names:r.names, rideIds:r.rideIds, at, by:ME.name }));
     /* pubAt: oznaka vsake objave (tudi če je razpored enak) → strežnik pošlje obvestilo ob vsaki objavi */
-    r.uids.forEach(u => crewJobs.push(DB.set('crew/' + date + '_' + u, { date, vehId:r.vehId, vehName:r.vehName, runKey:r.key, uid:u, uids:r.uids, names:r.names, roles:r.roles, crewRoles:r.crewRoles, depart:r.depart, trips:r.trips, rides:r.rides, pubAt:at, at, by:ME.name })));
+    r.uids.forEach(u => crewJobs.push(DB.set('crew/' + date + '_' + u, { date, vehId:r.vehId, vehName:r.vehName, runKey:r.key, uid:u, uids:r.uids, names:r.names, roles:r.roles, crewRoles:r.crewRoles, depart:r.depart, trips:r.trips, rides:r.rides, pubAt, at, by:ME.name })));
   }
   // posadke, ki jih novi razpored ne vsebuje več
   prev.forEach(o => {
@@ -199,10 +218,21 @@ async function publishDay(date){
     const a = plan.assign[r.id];
     if (a){ r.runKey = date + '_' + a.crewId; if (!r.status || r.status === 'nova' || r.status === 'odklonjena') r.status = 'dodeljena'; }
   });
-  S.published[date] = { at, by:ME.name, sig:planSig(date), runs:runs.map(r => ({ key:r.key, vehId:r.vehId, vehName:r.vehName, uids:r.uids, names:r.names, n:r.rideIds.length })) };
-  audit('razpored.objavljen', { datum:date, vozila:runs.length, prevozov:ridesAssigned.size, prilagoditve:plan.bends.map(b => b.k) });
+  S.published[date] = { at, pubAt, by:ME.name, sig:planSig(date), runs:runs.map(r => ({ key:r.key, vehId:r.vehId, vehName:r.vehName, uids:r.uids, names:r.names, n:r.rideIds.length })) };
+  if (!quiet) audit('razpored.objavljen', { datum:date, vozila:runs.length, prevozov:ridesAssigned.size, prilagoditve:plan.bends.map(b => b.k) });
   save();
   return { ok:true, runs:runs.length, rides:ridesAssigned.size, noAccount:[...noAccount] };
+}
+/* Takojšnje osveževanje dnevnega razporeda pri posadki po odpovedi ali brisanju prevoza.
+   Dokument se prepiše brez nove objave (pubAt ostane), zato voznik ne dobi lažnega
+   obvestila »Razpored je objavljen«, ampak »prevoz odpovedan« oz. »prevoz umaknjen«. */
+async function syncCrewDay(date){
+  try {
+    if (!can('publish')) return;
+    const pub = S.published[date]; if (!pub || !pub.at) return;
+    await publishDay(date, { quiet:true });
+    scheduleRender();
+  } catch(e){ console.error(e); }
 }
 
 /* ---------- Dispečer: sprejem dogodkov posadke ---------- */

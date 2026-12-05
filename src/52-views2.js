@@ -184,6 +184,21 @@ function crewRideCard(date, doc, rid, r){
     ${chips ? `<div class="row" style="gap:4px">${chips}</div>` : ''}${stt.note ? `<div class="hint">${esc(stt.note)}</div>` : ''}
     ${primary}<div class="row" style="gap:6px;align-items:flex-start">${extra}</div></article>`;
 }
+/* Odpovedani prevozi: dispečer jih je odpovedal, zato niso več v vožnji, ostanejo pa vidni – voznik mora vedeti, da prevoza ni. */
+function crewCancelCard(r){
+  return `<article class="rcard st-card-preklicana"><div class="rc-head"><span class="chip mono">${esc(r.pickT || r.time || '')}</span><span class="chip mono">št. ${r.nr}</span><span class="sp"></span><span class="chip bad">odpovedano</span></div>
+    <h3 class="rc-name">${esc(r.name)}</h3>
+    <div class="rc-addr"><div><span class="lbl">Od</span><div>${esc(r.from)}</div></div><div><span class="lbl">Do</span><div>${esc(r.to)}</div></div></div>
+    <div class="hint">Prevoz je odpovedan: ne vozite. Če dispečer odpoved prekliče, se prevoz spet prikaže med vožnjami.</div></article>`;
+}
+function crewCancelledHTML(doc){
+  const inTrip = new Set();
+  (doc.trips || []).forEach(t => (t.stops || []).forEach(s => (s.rideIds || []).forEach(id => inTrip.add(id))));
+  const ids = Object.keys(doc.rides || {}).filter(id => (doc.rides[id] || {}).canc && !inTrip.has(id))
+    .sort((a, b) => String(doc.rides[a].pickT || '').localeCompare(String(doc.rides[b].pickT || '')));
+  if (!ids.length) return '';
+  return `<section class="stack" style="gap:8px"><div class="row" style="gap:8px"><span class="chip bad">ODPOVEDANO</span><b>Odpovedani prevozi</b><span class="hint">Teh prevozov ne vozite.</span></div>${ids.map(id => crewCancelCard(doc.rides[id])).join('')}</section>`;
+}
 function renderCrewApp(){
   const today = todayStr(), dates = [addDays(today, -1), today, addDays(today, 1)].filter(d => d !== addDays(today, -1) || CREW.docs[d]);
   if (!UI.cDate || !dates.includes(UI.cDate)) UI.cDate = today;
@@ -193,14 +208,15 @@ function renderCrewApp(){
   if (!CREW.ready) body = '<div class="empty-state">Nalagam razpored …</div>';
   else if (!doc) body = `<div class="empty-state">Za ${date === today ? 'danes' : fmtShort(date)} razpored še ni objavljen ali nisi v nobeni posadki.<br><span class="hint">Ko dispečer objavi razpored, se prikaže tukaj.</span></div>`;
   else {
-    const done = Object.keys(doc.rides).filter(id => crewRideState(doc.runKey, id).status === 'zakljucena').length, total = Object.keys(doc.rides).length;
+    const activeIds = Object.keys(doc.rides).filter(id => !(doc.rides[id] || {}).canc);
+    const done = activeIds.filter(id => crewRideState(doc.runKey, id).status === 'zakljucena').length, total = activeIds.length;
     const myRole = doc.roles && doc.roles[ME.id];
     const roleLine = (doc.crewRoles || []).length ? doc.crewRoles.map(x => `${esc(x.name)} <span class="dim">(${esc(CREW_DAY_ROLES[x.role] || x.role)})</span>`).join(', ') : esc((doc.names || []).join(', '));
     body = `<div class="card card-pad stack" style="gap:6px"><div class="row" style="justify-content:space-between"><h3>${esc(doc.vehName)}</h3><span class="row" style="gap:6px">${myRole ? `<span class="chip accent">Tvoja vloga: ${esc(CREW_DAY_ROLES[myRole] || myRole)}</span>` : ''}<span class="chip mono">${done}/${total} zaključenih</span></span></div>
       <div class="muted">${roleLine}</div><div class="hint">Štart iz postaje: <b class="mono">${esc(doc.depart || '–')}</b></div></div>
       ${(doc.trips || []).map((t, ti) => `<section class="stack" style="gap:10px"><div class="row" style="gap:8px"><span class="chip ${t.kind === 'from' ? 'ok' : 'info'}">${t.kind === 'from' ? 'ODVOZ' : 'TJA'}</span><b>${t.kind === 'to' ? esc(t.anchor || 'cilj') : 'Iz: ' + esc(t.anchor || 'ustanova')}</b><span class="hint mono">štart ${esc(t.depart)}</span></div>
         <details class="stopsum"><summary>Postanki (${t.stops.length})</summary><ul>${t.stops.map(s => `<li><time class="mono">${esc(s.t)}</time> ${s.type === 'pu' ? 'pobere' : 'izstop'}: ${esc(s.label)}${s.rideIds.length ? ' · ' + s.rideIds.map(id => esc((doc.rides[id] || {}).name || '')).join(', ') : ''}</li>`).join('')}</ul></details>
-        ${[...new Set(t.stops.flatMap(s => s.rideIds))].filter(id => doc.rides[id]).sort((a, b) => String(doc.rides[a].pickT).localeCompare(String(doc.rides[b].pickT))).map(id => crewRideCard(date, doc, id, doc.rides[id])).join('')}</section>`).join('')}`;
+        ${[...new Set(t.stops.flatMap(s => s.rideIds))].filter(id => doc.rides[id]).sort((a, b) => String(doc.rides[a].pickT).localeCompare(String(doc.rides[b].pickT))).map(id => crewRideCard(date, doc, id, doc.rides[id])).join('')}</section>`).join('')}${crewCancelledHTML(doc)}`;
   }
   $('#view').innerHTML = `${tabs}<div style="height:12px"></div><div class="stack">${body}</div>
     <p class="hint" style="margin-top:14px">Koraki se zapišejo z uro ob pritisku. Če ni povezave, počakaj, da se vrne; aplikacija naj ostane odprta.</p>

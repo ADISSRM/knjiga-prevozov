@@ -22,21 +22,24 @@ const plural = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : (n ==
 /* repub = razpored je bil znova objavljen (tudi če je enak prejšnjemu) */
 function buildMessage(before, after, repub){
   if (!after) return { title: 'Razpored umaknjen', body: 'Tvoj razpored za ta dan je bil umaknjen.' };
-  const n = after.rides ? Object.keys(after.rides).length : 0;
+  const n = after.rides ? Object.keys(after.rides).filter(id => !(after.rides[id] || {}).canc).length : 0;
   const full = {
     title: 'Razpored je objavljen',
     body: `${after.vehName || 'Vozilo'} · ${n} ${plural(n, 'prevoz', 'prevoza', 'prevozi', 'prevozov')}${after.depart ? ', štart ' + after.depart : ''}`
   };
   if (!before) return full;
   const o = before.rides || {}, w = after.rides || {};
-  let added = 0, changed = 0, removed = 0;
+  let added = 0, changed = 0, removed = 0, canc = 0, uncanc = 0;
   Object.keys(w).forEach(id => {
     const a = o[id], b = w[id];
     if (!a) added++;
+    else if (!!a.canc !== !!b.canc){ if (b.canc) canc++; else uncanc++; }
     else if (a.pickT !== b.pickT || a.dropT !== b.dropT || a.time !== b.time || a.from !== b.from || a.to !== b.to || a.mode !== b.mode || a.note !== b.note) changed++;
   });
   Object.keys(o).forEach(id => { if (!w[id]) removed++; });
   const parts = [];
+  if (canc) parts.push(`${canc} ${plural(canc, 'prevoz odpovedan', 'prevoza odpovedana', 'prevozi odpovedani', 'prevozov odpovedanih')}`);
+  if (uncanc) parts.push(`${uncanc} ${plural(uncanc, 'prevoz spet velja', 'prevoza spet veljata', 'prevozi spet veljajo', 'prevozov spet velja')}`);
   if (added) parts.push(`${added} ${plural(added, 'nov prevoz', 'nova prevoza', 'novi prevozi', 'novih prevozov')}`);
   if (changed) parts.push(`${changed} ${plural(changed, 'sprememba', 'spremembi', 'spremembe', 'sprememb')}`);
   if (removed) parts.push(`${removed} ${plural(removed, 'prevoz umaknjen', 'prevoza umaknjena', 'prevozi umaknjeni', 'prevozov umaknjenih')}`);
