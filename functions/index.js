@@ -115,12 +115,13 @@ exports.notifyCrewChange = onDocumentWritten('crew/{docId}', async (event) => {
   resp.responses.forEach((r, i) => {
     if (r.success) return;
     const code = r.error && r.error.code ? r.error.code : '';
-    napake.push(code || 'napaka');
+    const msg = r.error && r.error.message ? r.error.message : String(r.error || '');
+    napake.push((code || 'napaka') + (msg ? ' :: ' + msg : ''));
     if (code !== 'messaging/invalid-registration-token' && code !== 'messaging/registration-token-not-registered') return;
     if (list[i] === user.fcmToken) patch.fcmToken = null;
     else if (list[i] === user.webToken) patch.webToken = null;
   });
   /* Dnevnik: uspeh = Apple/FCM je sporočilo sprejel; neuspeh = žeton je mrtev in ga je treba obnoviti. */
-  console.log('notifyCrewChange poslano', { docId, uid, uspeh: resp.successCount, neuspeh: resp.failureCount, kode: napake });
+  console.log('notifyCrewChange poslano', { docId, uid, uspeh: resp.successCount, neuspeh: resp.failureCount, kode: napake, zetonov: list.length });
   if (Object.keys(patch).length){ console.log('notifyCrewChange pociscen zeton', { uid, polja: Object.keys(patch) }); await ref.update(patch); }
 });
