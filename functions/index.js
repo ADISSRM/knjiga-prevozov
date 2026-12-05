@@ -6,7 +6,7 @@ const { getMessaging } = require('firebase-admin/messaging');
 initializeApp();
 
 /* Polja, ki se spremenijo ob vsakem zapisu in sama po sebi ne pomenijo spremembe razporeda. */
-const VOLATILE = new Set(['at', 'by', 'fcmUpdatedAt', 'webUpdatedAt', 'updatedAt', 'ts']);
+const VOLATILE = new Set(['at', 'by', 'pubAt', 'fcmUpdatedAt', 'webUpdatedAt', 'updatedAt', 'ts']);
 
 function stable(o){
   if (o === null || typeof o !== 'object') return o;
@@ -19,15 +19,15 @@ const sig = o => JSON.stringify(stable(o || {}));
 
 const plural = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : (n === 3 || n === 4) ? few : many;
 
-function buildMessage(before, after){
+/* repub = razpored je bil znova objavljen (tudi če je enak prejšnjemu) */
+function buildMessage(before, after, repub){
   if (!after) return { title: 'Razpored umaknjen', body: 'Tvoj razpored za ta dan je bil umaknjen.' };
   const n = after.rides ? Object.keys(after.rides).length : 0;
-  if (!before){
-    return {
-      title: 'Razpored je objavljen',
-      body: `${after.vehName || 'Vozilo'} · ${n} ${plural(n, 'prevoz', 'prevoza', 'prevozi', 'prevozov')}${after.depart ? ', štart ' + after.depart : ''}`
-    };
-  }
+  const full = {
+    title: 'Razpored je objavljen',
+    body: `${after.vehName || 'Vozilo'} · ${n} ${plural(n, 'prevoz', 'prevoza', 'prevozi', 'prevozov')}${after.depart ? ', štart ' + after.depart : ''}`
+  };
+  if (!before) return full;
   const o = before.rides || {}, w = after.rides || {};
   let added = 0, changed = 0, removed = 0;
   Object.keys(w).forEach(id => {
@@ -42,8 +42,8 @@ function buildMessage(before, after){
   if (removed) parts.push(`${removed} ${plural(removed, 'prevoz umaknjen', 'prevoza umaknjena', 'prevozi umaknjeni', 'prevozov umaknjenih')}`);
   if (before.vehName !== after.vehName || (before.names || []).join('|') !== (after.names || []).join('|')) parts.push('druga posadka/vozilo');
   if (before.depart !== after.depart) parts.push('štart ob ' + (after.depart || '–'));
-  if (!parts.length) return null;
-  return { title: 'Razpored je posodobljen', body: parts.join(' · ') };
+  if (!parts.length) return repub ? full : null;
+  return { title: repub ? 'Razpored je objavljen' : 'Razpored je posodobljen', body: repub ? full.body + ' · ' + parts.join(' · ') : parts.join(' · ') };
 }
 
 function tokensOf(user){
@@ -58,14 +58,16 @@ exports.notifyCrewChange = onDocumentWritten('crew/{docId}', async (event) => {
   const before = event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
   const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
   if (!before && !after) return;
+  // vsaka objava (nov pubAt) je obvestilo, tudi če je razpored enak
+  const repub = !!before && !!after && before.pubAt !== after.pubAt;
   // samo zapis `at`/`by` ni sprememba razporeda → ne obveščaj
-  if (before && after && sig(before) === sig(after)) return;
+  if (!repub && before && after && sig(before) === sig(after)) return;
 
   const docId = String(event.params.docId || '');
   const uid = (after && after.uid) || (before && before.uid) || docId.split('_').slice(1).join('_');
   if (!uid) return;
 
-  const msg = buildMessage(before, after);
+  const msg = buildMessage(before, after, repub);
   if (!msg) return;
 
   const db = getFirestore();

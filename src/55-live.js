@@ -74,13 +74,17 @@ const slN = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : (n === 3
 const crewSig = doc => JSON.stringify([doc.vehId, doc.vehName, doc.depart, doc.names,
   Object.entries(doc.rides || {}).map(([id, r]) => [id, r.nr, r.pickT, r.dropT, r.time, r.name, r.from, r.to, r.mode, r.note]).sort(),
   (doc.trips || []).map(t => [t.kind, t.depart, (t.stops || []).map(s => s.t).join('|')])]);
+/* Identiteta dokumenta posadke = vsebina razporeda + oznaka objave (pubAt).
+   pubAt se spremeni ob vsaki objavi, tudi ko je razpored enak; takrat posadka dobi novo obvestilo. */
+const crewKey = doc => doc ? crewSig(doc) + '|' + String(doc.pubAt || '') : '';
 function crewNotifMsgs(date, oldDoc, doc){
   const pre = datePrefix(date);
   if (!doc) return oldDoc ? [{ title:pre + 'Razpored preklican', body:'Razpored za ta dan je umaknjen.', tag:'kp-crew-' + date }] : [];
-  if (!oldDoc){
-    const n = Object.keys(doc.rides || {}).length;
-    return [{ title:pre + 'Razpored je objavljen', body:`${doc.vehName || 'Vozilo'} · ${n} ${slN(n, 'prevoz', 'prevoza', 'prevozi', 'prevozov')}${doc.depart ? ', štart ' + doc.depart : ''}`, tag:'kp-crew-' + date }];
-  }
+  const n = Object.keys(doc.rides || {}).length;
+  const full = { title:pre + 'Razpored je objavljen', body:`${doc.vehName || 'Vozilo'} · ${n} ${slN(n, 'prevoz', 'prevoza', 'prevozi', 'prevozov')}${doc.depart ? ', štart ' + doc.depart : ''}`, tag:'kp-crew-' + date };
+  if (!oldDoc) return [full];
+  /* Znova objavljen razpored (tudi nespremenjen) → obvestilo o objavi. */
+  const repub = String(doc.pubAt || '') !== String(oldDoc.pubAt || '');
   const o = oldDoc.rides || {}, nw = doc.rides || {}, added = [], changed = [], removed = [];
   Object.keys(nw).forEach(id => {
     const a = o[id], b = nw[id];
@@ -94,12 +98,12 @@ function crewNotifMsgs(date, oldDoc, doc){
   if (removed.length) parts.push(`${removed.length} ${slN(removed.length, 'prevoz umaknjen', 'prevoza umaknjena', 'prevozi umaknjeni', 'prevozov umaknjenih')}`);
   if (oldDoc.vehName !== doc.vehName || (oldDoc.names || []).join('|') !== (doc.names || []).join('|')) parts.push(`posadka/vozilo: ${doc.vehName || ''} ${(doc.names || []).join(', ')}`.trim());
   if (oldDoc.depart !== doc.depart) parts.push(`štart ob ${doc.depart || '–'}`);
-  if (!parts.length) return [];
-  return [{ title:pre + 'Razpored je posodobljen', body:parts.join(' · '), tag:'kp-crew-' + date }];
+  if (!parts.length) return repub ? [full] : [];
+  return [{ title:pre + (repub ? 'Razpored je objavljen' : 'Razpored je posodobljen'), body:repub ? full.body + ' · ' + parts.join(' · ') : parts.join(' · '), tag:'kp-crew-' + date }];
 }
 function crewNotify(date, oldDoc, doc){
   if (!ME || !isCrew() || !NOTIF.supported()) return;
-  const sig = doc ? crewSig(doc) : '', seen = NOTIF.seen(date);
+  const sig = crewKey(doc), seen = NOTIF.seen(date);
   /* V APK-ju vsa obvestila dostavi nativna FCM plast (ospredje, ozadje, zaklenjen zaslon, zaprta aplikacija).
      Tu samo zabeležimo stanje, da ne pride do podvojenih obvestil. */
   if (NOTIF.androidBridge()){ NOTIF.markSeen(date, sig); return; }
@@ -179,7 +183,8 @@ async function publishDay(date){
   const runJobs = [], crewJobs = [];
   for (const r of runs){
     runJobs.push(DB.set('runs/' + r.key, { date, vehId:r.vehId, vehName:r.vehName, uids:r.uids, names:r.names, rideIds:r.rideIds, at, by:ME.name }));
-    r.uids.forEach(u => crewJobs.push(DB.set('crew/' + date + '_' + u, { date, vehId:r.vehId, vehName:r.vehName, runKey:r.key, uid:u, uids:r.uids, names:r.names, roles:r.roles, crewRoles:r.crewRoles, depart:r.depart, trips:r.trips, rides:r.rides, at, by:ME.name })));
+    /* pubAt: oznaka vsake objave (tudi če je razpored enak) → strežnik pošlje obvestilo ob vsaki objavi */
+    r.uids.forEach(u => crewJobs.push(DB.set('crew/' + date + '_' + u, { date, vehId:r.vehId, vehName:r.vehName, runKey:r.key, uid:u, uids:r.uids, names:r.names, roles:r.roles, crewRoles:r.crewRoles, depart:r.depart, trips:r.trips, rides:r.rides, pubAt:at, at, by:ME.name })));
   }
   // posadke, ki jih novi razpored ne vsebuje več
   prev.forEach(o => {
@@ -292,7 +297,7 @@ async function refreshCrewDocs(){
     try {
       const doc = await DB.get('crew/' + d + '_' + ME.id, { server:true });
       const cur = CREW.docs[d] || null;
-      if ((doc ? crewSig(doc) : '') !== (cur ? crewSig(cur) : '')) onCrewDoc(d, doc);
+      if (crewKey(doc) !== crewKey(cur)) onCrewDoc(d, doc);
     } catch(e){}
   }
 }
