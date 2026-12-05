@@ -748,27 +748,47 @@ function applyTheme(force){
    Na iPhonu Web Push deluje le, ko je aplikacija dodana na domači zaslon (iOS 16.4+) in ko je
    v config.js vpisan Web Push ključ (VAPID) iz Firebase konzole. */
 let webPushBusy = false;
-async function initWebPush(){
+/* Service worker za potisna obvestila ima svoj obseg (/push/), da ne zamenja service workerja
+   za delo brez povezave (sw.js). Prej sta se borila za isti obseg. */
+const pushSWURL = () => new URL('push/firebase-messaging-sw.js', document.baseURI).pathname;
+const pushScopeURL = () => new URL('push/', document.baseURI).pathname;
+async function cleanupPushSW(){
   try {
-    if (BACKEND !== 'firebase' || !ME || !DB || webPushBusy) return;
+    const regs = await navigator.serviceWorker.getRegistrations();
+    for (const r of regs){
+      const u = (r.active && r.active.scriptURL) || (r.waiting && r.waiting.scriptURL) || (r.installing && r.installing.scriptURL) || '';
+      if (/firebase-messaging-sw\.js$/.test(u) && !/\/push\//.test(u)){ try { await r.unregister(); } catch(e){} }
+    }
+  } catch(e){}
+}
+async function initWebPush(){
+  const setState = st => { if (NOTIF.pushState !== st){ NOTIF.pushState = st; try { scheduleRender(); } catch(e){} } };
+  try {
+    if (BACKEND !== 'firebase' || !ME || !DB) return;
     if (typeof window !== 'undefined' && window.Android) return;                      // APK: nativni FCM
-    if (typeof Notification === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    if (typeof Notification === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)){ setState('unsupported'); return; }
     const key = (typeof KPC !== 'undefined' && KPC.webPush && KPC.webPush.vapidKey) || '';
-    if (!key) return;                                                                  // brez ključa Web Push ni mogoč
+    if (!key || /VSTAVI|YOUR_/i.test(key)){ setState('nokey'); return; }               // brez ključa Web Push ni mogoč
+    if (webPushBusy) return;
     webPushBusy = true;
     try {
-      if (Notification.permission === 'default'){ try { await Notification.requestPermission(); } catch(e){} }
-      if (Notification.permission !== 'granted') return;
+      await cleanupPushSW();
+      /* Dovoljenje se na iPhonu zahteva SAMO s pritiskom na gumb (NOTIF.ask → initWebPush),
+         sicer ga Safari zavrne in ga kasneje ni več mogoče dobiti. */
+      if (Notification.permission !== 'granted'){ setState('perm'); return; }
       const base = `https://www.gstatic.com/firebasejs/${KPC.sdkVersion || '10.14.1'}/`;
       const M = await import(base + 'firebase-messaging.js');
-      const reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope:'/' });
+      const reg = await navigator.serviceWorker.register(pushSWURL(), { scope:pushScopeURL() });
+      const w = reg.installing || reg.waiting;
+      if (w) await new Promise(res => { const done = () => { if (w.state === 'activated') res(); }; w.addEventListener('statechange', done); setTimeout(res, 6000); });
       const msg = M.getMessaging();
       const token = await M.getToken(msg, { vapidKey:key, serviceWorkerRegistration:reg });
-      if (token) await window.onFcmToken(token, 'web');
+      if (token){ await window.onFcmToken(token, 'web'); setState('ok'); }
+      else setState('error');
     } finally { webPushBusy = false; }
-  } catch(e){ webPushBusy = false; console.warn('Web Push', e); }
+  } catch(e){ webPushBusy = false; setState('error'); console.warn('Web Push', e); }
 }
-window.addEventListener('kp-resume', () => { if (ME && isCrew()) initWebPush(); });
+window.addEventListener('kp-resume', () => { if (ME && isCrew()){ initWebPush(); } });
 
 /* ---------- FCM: posreduj konfiguracijo nativni plasti in shrani token ---------- */
 function pushFcmConfig(){

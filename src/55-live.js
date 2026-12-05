@@ -30,6 +30,8 @@ const NOTIF = {
   savePref(p){ store.set('kp.notif', JSON.stringify({ ...this.pref(), ...p })); },
   permission(){ const b = this.androidBridge(); if (b){ try { return b.notificationsEnabled() ? 'granted' : 'denied'; } catch(e){ return 'denied'; } } try { return this.supported() ? Notification.permission : 'unsupported'; } catch(e){ return 'unsupported'; } },
   enabled(){ return this.supported() && this.pref().on !== false && this.permission() === 'granted'; },
+  /* Stanje potisnih obvestil (iPhone/brskalnik): 'idle' | 'ok' | 'nokey' | 'perm' | 'unsupported' | 'error' */
+  pushState: 'idle',
   seenKey(date){ return 'kp.notif.seen.' + date; },
   seen(date){ return store.get(this.seenKey(date)); },
   markSeen(date, sig){ store.set(this.seenKey(date), sig); },
@@ -52,6 +54,8 @@ const NOTIF = {
     this.savePref({ on:true });
     toast('Obvestila so vklopljena');
     this.send('Obvestila so vklopljena', 'Ko dispečer objavi razpored ali ga spremeni, dobiš obvestilo.', 'preizkus');
+    /* Dovoljenje je bilo dano s pritiskom (na iPhonu je to pogoj): takoj vpiši potisni žeton. */
+    try { if (typeof initWebPush === 'function') initWebPush(); } catch(e){}
     scheduleRender();
   },
   async send(title, body, tag){
@@ -126,13 +130,27 @@ function updateUserRoleLabel(){
   if (!r){ el.textContent = ROLES[ME.role] || ME.role; return; }
   el.textContent = (date === todayStr() ? 'Danes: ' : fmtShort(date) + ': ') + (CREW_DAY_ROLES[r] || r);
 }
+/* Kaj točno velja za obvestila na tej napravi – brez ugibanja. */
+function pushStatusLine(){
+  if (NOTIF.androidBridge()) return 'Obvestila pošilja Android s potisnimi sporočili Firebase: prispejo ob zaklenjenem zaslonu in ko je aplikacija zaprta.';
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  if (ios && !standalone) return 'Na iPhonu obvestila ob zaprti aplikaciji delujejo le, če je aplikacija dodana na domači zaslon: v Safariju pritisni Deli → Dodaj na domači zaslon in jo odpiraj od tam (iOS 16.4 ali novejši).';
+  const st = NOTIF.pushState;
+  if (st === 'nokey') return 'Potisna obvestila na iPhonu še niso vklopljena: v config.js manjka ključ Web Push (VAPID) – Firebase → Project settings → Cloud Messaging → Web Push certificates → Generate key pair → vrednost vpiši v webPush.vapidKey. Brez ključa obvestila pridejo le, ko je aplikacija odprta.';
+  if (st === 'ok') return 'Potisna obvestila so vklopljena: prispejo tudi ob zaprti aplikaciji in zaklenjenem zaslonu.';
+  if (st === 'perm') return 'Dovoli obvestila s spodnjim gumbom – brez dovoljenja obvestila ob zaprti aplikaciji niso mogoča.';
+  if (st === 'unsupported') return 'Ta brskalnik ne podpira potisnih obvestil ob zaprti aplikaciji. Na iPhonu uporabi dodatek na domačem zaslonu (iOS 16.4+).';
+  if (st === 'error') return 'Potisnih obvestil ni bilo mogoče vklopiti. Poskusi znova; če ne uspe, preveri povezavo in osveži stran.';
+  return 'Obvestila se prikažejo, ko je aplikacija odprta. Za obvestila ob zaprti aplikaciji ju vklopi spodaj.';
+}
 function notificationCardHTML(){
   const p = NOTIF.permission(), on = NOTIF.enabled();
   const st = on ? '<span class="chip ok">vklopljena</span>' : p === 'denied' ? '<span class="chip bad">zavrnjena</span>' : p === 'unsupported' ? '<span class="chip">niso na voljo</span>' : '<span class="chip">izklopljena</span>';
   return `<details class="card card-pad" style="margin-top:10px"><summary><b>Obvestila</b> ${st}</summary>
     <div class="stack" style="gap:10px;margin-top:10px">
     <p class="hint" style="margin:0">Obvestilo dobiš, ko dispečer objavi razpored, ko so med dnevom razdeljeni novi odvozi in ob vsaki spremembi (ura, vozilo, posadka).</p>
-    <p class="hint" style="margin:0">Na Androidu (APK) obvestila prispejo tudi ob zaklenjenem zaslonu in ko je aplikacija zaprta (potisna sporočila prek Firebase). Na iPhonu delujejo, če je aplikacija dodana na domači zaslon (iOS 16.4 ali novejši) in je v Firebase ustvarjen Web Push ključ; sicer se obvestila prikažejo le, ko je aplikacija odprta.</p>
+    <p class="hint" style="margin:0">${esc(pushStatusLine())}</p>
     <div class="row" style="gap:6px">${on ? '<button type="button" class="btn sm" data-act="notifTest">Preizkusi obvestilo</button><button type="button" class="btn sm ghost" data-act="notifOff">Izklopi</button>' : (p === 'denied' ? '<span class="hint">Dovoli obvestila v nastavitvah brskalnika za to stran, nato osveži.</span>' : '<button type="button" class="btn sm primary" data-act="notifOn">Vklopi obvestila</button>')}</div>
     </div></details>`;
 }
@@ -374,6 +392,8 @@ function resumeSync(){
     try { if (BACKEND === 'firebase' && ME && typeof SY !== 'undefined' && !SY.started && typeof startSync === 'function') startSync(); } catch(e){}
     // crew: vedno obnovi poslušalce (WebView lahko po spanju izgubi povezavo) in primerjaj s strežnikom
     try { if (ME && isCrew()){ crewWatch(); refreshCrewDocs(); } } catch(e){}
+    // potisni žeton na iPhonu: poskusi znova ob vsaki vrnitvi, dokler ni vpisan
+    try { if (ME && isCrew() && NOTIF.pushState !== 'ok' && typeof initWebPush === 'function') initWebPush(); } catch(e){}
   }, 250);
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resumeSync(); });

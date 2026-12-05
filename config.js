@@ -70,10 +70,13 @@ window.KP_CONFIG = {
     appId: '1:324547580975:web:fb9c6c452d130925dd22da',
     messagingSenderId: '324547580975'
   },
-  // POTISNA OBVESTILA NA IPhonu / NAMIZNEM BRSKALNIKU (Web Push).
-  // Ključ dobiš: Firebase konzola → Project settings → Cloud Messaging → Web Push certificates →
-  // "Generate key pair" → kopiraj vrednost sem. Brez ključa obvestila na iPhonu ne delujejo
-  // (prikažejo se le, ko je aplikacija odprta). Na Androidu (APK) ta ključ ni potreben.
+  // POTISNA OBVESTILA NA IPhonu / NAMIZNEM BRSKALNIKU (Web Push) – OBVEZNO ZA iPHONE.
+  // Brez tega ključa iPhone NE prejme obvestil, ko je aplikacija zaprta (takrat se obvestila
+  // prikažejo le, ko aplikacijo odpreš). Ključ dobiš tako:
+  //   Firebase konzola → zobnik → Project settings → zavihek Cloud Messaging →
+  //   razdelek »Web Push certificates« → »Generate key pair« → kopiraj vrednost (začne se z B...)
+  // in jo prilepi med narekovaje spodaj. Nato znova objavi stran (in v aplikaciji osveži).
+  // Na Androidu (APK) ta ključ ni potreben – tam obvestila dostavi nativna plast.
   webPush: {
     vapidKey: ''
   }

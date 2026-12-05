@@ -17,21 +17,21 @@ const messaging = firebase.messaging();
 messaging.onBackgroundMessage(payload => {
   const n = payload.notification || {};
   const d = payload.data || {};
-  const title = n.title || 'Knjiga prevozov';
-  const body = n.body || '';
-  return self.registration.showNotification(title, {
-    body,
+  /* Če je v sporočilu polje notification, ga Firebase prikaže sam; ročni prikaz bi ga podvojil. */
+  if (n.title || n.body) return;
+  return self.registration.showNotification(d.title || 'Knjiga prevozov', {
+    body: d.body || '',
     tag: d.tag || 'kp-crew',
     lang: 'sl',
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-32.png',
-    data: { url: '/#moji' }
+    icon: '../icons/icon-192.png',
+    badge: '../icons/icon-32.png',
+    data: { url: '../#moji' }
   });
 });
 
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const target = (e.notification.data && e.notification.data.url) || '/#moji';
+  const target = (e.notification.data && e.notification.data.url) || '../#moji';
   e.waitUntil((async () => {
     const all = await clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of all){
