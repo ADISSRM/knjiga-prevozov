@@ -78,6 +78,6 @@ window.KP_CONFIG = {
   // in jo prilepi med narekovaje spodaj. Nato znova objavi stran (in v aplikaciji osveži).
   // Na Androidu (APK) ta ključ ni potreben – tam obvestila dostavi nativna plast.
   webPush: {
-    vapidKey: ''
+    vapidKey: 'BK6PvxJq8WVEQbJcbEcxTdXYtt-d_VZSUNp5gAl87mrfwKx3wxw9xpq44Ib55G7EhQFUx8ChbV7WiyZ5kCrb0AA'
   }
 };
