@@ -57,7 +57,7 @@ function tokensOf(user){
   return [...new Set(t)];
 }
 
-exports.notifyCrewChange = onDocumentWritten('crew/{docId}', async (event) => {
+exports.notifyCrewChange = onDocumentWritten({ document: 'crew/{docId}', region: 'europe-west1' }, async (event) => {
   const before = event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
   const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
   if (!before && !after) return;
