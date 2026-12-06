@@ -44,10 +44,23 @@ service cloud.firestore {
       // Vsak uporabnik lahko shrani SVOJ potisni žeton (FCM za Android, Web Push za iPhone/brskalnik).
       // Dovoljena so samo ta polja, zato si nihče ne more spremeniti vloge ali imena.
       allow update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fcmToken', 'fcmUpdatedAt', 'webToken', 'webUpdatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fcmToken', 'fcmUpdatedAt', 'webToken', 'webUpdatedAt', 'webTokens'])
         && (!('fcmToken' in request.resource.data) || request.resource.data.fcmToken == null || str(request.resource.data.fcmToken, 4096))
-        && (!('webToken' in request.resource.data) || request.resource.data.webToken == null || str(request.resource.data.webToken, 4096));
+        && (!('webToken' in request.resource.data) || request.resource.data.webToken == null || str(request.resource.data.webToken, 4096))
+        // webTokens: en žeton na napravo (ključ = oznaka naprave); tako iPhone in drug telefon ali računalnik ne prepisujeta drug drugega
+        && (!('webTokens' in request.resource.data) || (request.resource.data.webTokens is map && request.resource.data.webTokens.size() <= 12));
       allow delete: if false;   // račune se onemogoči (active = false), profil ostane zaradi sledljivosti
+    }
+
+    // ---------- preizkus potisnih obvestil: pushTests/{uid} ----------
+    // Aplikacija zapiše { at }, strežnik (funkcija pushSelfTest) pošlje preizkusno sporočilo in zapiše rezultat.
+    // Vsak vidi in sproži samo preizkus za SVOJ račun; rezultat zapiše samo strežnik.
+    match /pushTests/{uid} {
+      allow read: if active() && request.auth.uid == uid;
+      allow create, update: if active() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['at'])
+        && str(request.resource.data.at, 40);
+      allow delete: if false;
     }
 
     // ---------- nastavitve (vozila, osebje, pravila, naslovi) ----------

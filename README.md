@@ -9,6 +9,14 @@ Interna PWA za iPhone in Android: dispečer (knjiga, pacienti in nalogi, razpore
 
 **Pred prvim pravim pacientom** potrebuješ odobritev vodstva in pooblaščenca za varstvo podatkov (glej NAVODILA.md, razdelek 0.2). Do takrat uporabljaj samo izmišljene podatke.
 
+## Spremembe (december 2026, po v2_14): zanesljiva potisna obvestila
+- **Več naprav na račun:** žeton vsake naprave se shrani posebej (`users/{uid}.webTokens`); prijava na drugem telefonu ne prepiše žetona iPhona. Staro polje `webToken` ostane za združljivost, ob starejših pravilih se zapiše vsaj to.
+- **Poštena vrstica stanja:** »Obvestila vklopljena« se prikaže šele, ko je žeton res shranjen v bazo; sicer kartica pove, da shranjevanje ni uspelo.
+- **Gumb »Preizkusi strežnik«** (kartica Obvestila): pošlje pravo obvestilo prek strežnika in pove, ali funkcija ni nameščena, žetona ni v bazi, ga je Apple/Google zavrnil ali je bilo obvestilo oddano.
+- **Strežnik** (`functions/`): obvestilo ob objavi, ob vsaki ponovni objavi in ob vsaki spremembi razporeda; na vse naprave računa; mrtvi žetoni se sproti odstranijo; dnevnik pove število žetonov, uspehov in napak; visoka prednost za iPhone. Logika je v `functions/push-lib.js`, preizkus `node functions/test-push.js` (19 preizkusov).
+- **`firestore.rules`: spremenjena** (polje `webTokens`, zbirka `pushTests`) – **objavi ju znova**. Funkcije namesti z `firebase deploy --only functions,firestore:rules` (NAVODILA.md, razdelek 8.4).
+- Preizkusi: `node push-test.js` (9), `node functions/test-push.js` (19), `node run.js`.
+
 ## Spremembe v2_14 (december 2026): priprava na predstavitev
 - **Storitev Addrova je odstranjena** (odločitev vodstva): iz aplikacije, iz preizkusov in iz navodil. Točke naslovov se iščejo po vrsti: ročna točka → `naslovi.json` → lokalni register GURS → OpenStreetMap (Nominatim) → središče naselja. `config.js` nima več bloka `addrova`; če ga imaš v svoji kopiji, ga lahko izbrišeš (aplikacija ga ne bere).
 - **Sestavljanje je ponovljivo:** `node build-app.js` iz `src/` sestavi `style.css`, `app.js` in `index.html` (s CSP). `bash build.sh` ga pokliče sam, `bash build-site.sh` pripravi `dist-site/`. Prej sta bila `app.js` in `style.css` sestavljena ročno, zato je objavljena stran lahko zaostajala za kodo.

@@ -296,6 +296,40 @@ Aplikacija je PWA: namesti se z začetnega zaslona, brez trgovin Apple/Google (b
 - Aplikacija naj bo med vožnjo odprta; ob izgubi signala koraki počakajo in se pošljejo, ko se povezava vrne. Zaradi omejitev iOS se osveževanje ustavi, ko aplikacija ni na zaslonu.
 - Za pot do pacienta gumb **Navigacija** odpre zemljevid v telefonu (podatek o naslovu gre takrat v aplikacijo zemljevidov – to je odločitev posadke).
 
+### 8.4 Potisna obvestila: objava in vsaka sprememba razporeda (iPhone in Android)
+**Cilj:** ko dispečer **objavi** razpored ali ga **spremeni in znova objavi**, vsak član posadke dobi obvestilo na telefon, tudi ko aplikacija ni odprta.
+
+**Kako ugotoviš, da strežnik ne pošilja:** obvestilo pride samo takrat, ko aplikacijo odpreš (ali ob prvem vklopu). Ob odprtju aplikacija obvestilo prikaže sama iz živih podatkov, zato je videti, kot da deluje. Pravo potisno obvestilo pošlje samo strežniški del (funkciji `notifyCrewChange` in `pushSelfTest` v mapi `functions/`) in ta mora biti nameščen.
+
+**Pogoji (vsi trije):**
+1. **Načrt Blaze** (Firebase konzola → Usage and billing). Cloud Functions na Sparku ne obstajajo. Nastavi **opozorilo o porabi** (Budget alert), da te kaj ne preseneti.
+2. **Funkcije nameščene v regiji `europe-west1`** (baza `eur3`). Na računalniku z Node.js:
+   ```
+   npm install -g firebase-tools@latest      # za Node 24 je potrebna različica 14.26.0 ali novejša
+   firebase login
+   firebase deploy --only functions,firestore:rules --project TVOJ-PROJECT-ID
+   ```
+   `firebase.json` je v mapi aplikacije že pripravljen. Če namestitev javi, da `nodejs24` ni podprt, posodobi `firebase-tools` (zgornji ukaz) ali v `functions/package.json` zamenjaj `"node": "24"` z `"22"`. V Firebase konzoli → **Functions** morata biti na seznamu **`notifyCrewChange`** in **`pushSelfTest`**, obe v `europe-west1`.
+3. **Nova pravila** (`firestore.rules`) morajo biti objavljena: zgornji ukaz to naredi sam; sicer v konzoli Firestore → Rules prilepi datoteko in pritisni **Publish**. Pravila zdaj dovolijo več naprav na račun (`webTokens`) in preizkus `pushTests/{uid}`.
+
+Poleg tega: v `config.js` mora biti `webPush.vapidKey` (Firebase → Project settings → Cloud Messaging → Web Push certificates), na **iPhonu** (iOS 16.4 ali novejši) pa mora biti aplikacija **dodana na začetni zaslon** (razdelek 8.1) in odprta z ikone.
+
+**Vklop na vsakem telefonu:** odpri aplikacijo z začetnega zaslona → **Moji prevozi** → kartica **Obvestila** → **Vklopi obvestila** → **Dovoli**. Vsak telefon (iPhone, iPad, Android) ima zdaj **svoj** žeton; prijava na drugem telefonu prvega ne izbriše več.
+
+**Preizkus, ki pove, kje se zatika:** na kartici Obvestila pritisni **»Preizkusi strežnik«**. Aplikacija zapiše zahtevek, strežnik pošlje pravo obvestilo na vse naprave računa in sporoči, kaj je odgovoril Apple/Google:
+| Rezultat v kartici | Pomen in rešitev |
+|---|---|
+| **Strežnik deluje** (»oddal na N naprav«) | Pot je v redu. Če obvestila na telefonu ni: iPhone → Nastavitve → Obvestila → Prevozi (dovoli zaklenjen zaslon, pasice, zvok), izklopi Osredotočenost / Ne moti, aplikacijo odpiraj z začetnega zaslona. |
+| »v tvojem profilu ni nobenega potisnega žetona« | Žeton se ni shranil. Pritisni **Vklopi obvestila** ali se odjavi in znova prijavi. |
+| »Apple/Google je žeton zavrnil: …« | Žeton je potekel; strežnik ga je že odstranil. Pritisni **Vklopi obvestila** in ponovi preizkus. |
+| »Strežnik se v 25 sekundah ni odzval« | Funkcija `pushSelfTest` ni nameščena ali ne teče (Blaze, regija, namestitev, zgoraj). |
+| »Pravila Firestore preizkusa še ne dovoljujejo« | Objavi novo `firestore.rules`. |
+| Na kartici piše **»ni bilo mogoče shraniti v bazo«** (rdeča oznaka »težava«) | Pravila baze zavračajo zapis ali ni povezave. Objavi `firestore.rules`, nato **Vklopi obvestila**. |
+
+**Kdaj strežnik pošlje obvestilo:** ob prvi objavi razporeda, ob **vsaki ponovni objavi** (tudi če se nič ne spremeni) in ob spremembi, ki posadko zadeva (ura, kraj, način, opomba, odpovedan ali nov prevoz, druga posadka ali vozilo, štart, vrstni red postankov). Spremeni se samo interna številka ali ocena časa → brez obvestila. Prejemnik je vsak račun v tisti posadki, ki je aktiven in ima vsaj en žeton.
+
+**Dnevnik:** Firebase konzola → Functions → Logs, vrstica `notifyCrewChange` pove, **koliko žetonov** je imel prejemnik (`zetonov`), koliko jih je uspelo (`uspeh`), koliko ne (`neuspeh`) in zakaj (`kode`). `zetonov: 0` = telefon se ni prijavil za obvestila; `kode: …not-registered` = žeton je potekel (strežnik ga sam odstrani).
+
 ---
 
 ## 9. Kaj je varovano in kako
@@ -707,6 +741,7 @@ Javni strežnik, ki je pravkar odpovedal (izpad, 5xx, neveljaven odgovor, časov
 | Na prijavi piše »Povezava s Firebase ni uspela« | Preveri `config.js` (štiri vrednosti, brez presledkov, presledki znotraj narekovajev), internet, domeno v **Authorized domains** in omejitev API ključa (5.3). |
 | »Račun nima dodeljene vloge ali je onemogočen« | Dokument `users/{UID}` manjka ali ima napačen UID, `role` ali `active` (razdelek 6). |
 | »Dostop zavrnjen« pri dispečerju | Skrbnik se ni nikoli prijavil (manjka `cfg/main`), ali račun nima vloge. Skrbnik naj se prijavi. |
+| Obvestila na iPhonu pridejo samo ob odprtju aplikacije ali samo prvič | Strežniški del ne pošilja: namesti funkcije in pravila ter na kartici Obvestila pritisni **Preizkusi strežnik** (razdelek 8.4); rezultat pove, kateri korak odpove. |
 | Voznik ne vidi razporeda | Dispečer ni pritisnil **Objavi razpored**; voznik ni povezan z zaposlenim v razporedu; ali nista v isti ekipi/vozilu. Dispečer v **Razpored** preveri, da je račun povezan (7.2). |
 | Statusi se ne prikažejo dispečerju | Voznik nima signala (koraki čakajo); preveri, da je aplikacija odprta. |
 | Stara različica po posodobitvi | Zapri aplikacijo in jo odpri še enkrat; na iPhonu odstrani ikono in jo ponovno dodaj. |

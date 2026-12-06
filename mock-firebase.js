@@ -29,7 +29,20 @@ export const where = () => ({}); export const documentId = () => ({}); export co
 export const serverTimestamp = () => Date.now(); export const deleteField = () => DEL;
 const guard = (p, op) => { const f = fb(); if (f.dbErr) throw err(f.dbErr); if (f.deny && f.deny.some(rx => new RegExp(rx).test(p))) throw err('permission-denied'); (f.log = f.log || []).push(op + ' ' + p); };
 export const getDoc = async r => { guard(r.path, 'get'); return snapOf(r.id, D()[r.path]); };
-export const setDoc = async (r, d) => { guard(r.path, 'set'); D()[r.path] = JSON.parse(JSON.stringify(d)); };
+/* Živi poslušalci samo za pushTests/… (preizkus potisnih obvestil); ostali dokumenti ostanejo enokratni kot doslej.
+   fb().pushServer = { mode: 'ok' | 'dead' | 'notokens' | 'silent' } posnema funkcijo pushSelfTest na strežniku;
+   fb().denyWrite = [{ path:'^users/', keys:['webTokens'] }] zavrne zapis (kot pravila Firestore). */
+const LV = {};
+const live = p => /^pushTests\\//.test(p);
+const fire = p => (LV[p] || []).slice().forEach(cb => setTimeout(() => cb(snapOf(p.split('/').pop(), D()[p])), 0));
+const denied = (p, d) => (fb().denyWrite || []).some(x => new RegExp(x.path).test(p) && (!x.keys || Object.keys(d || {}).some(k => x.keys.includes(k))));
+const simServer = p => {
+  const ps = fb().pushServer; if (!ps || !live(p) || ps.mode === 'silent') return;
+  setTimeout(() => { const cur = D()[p]; if (!cur) return;
+    const res = ps.mode === 'ok' ? { tokens:1, success:1, failure:0, codes:[], cleaned:0 } : ps.mode === 'notokens' ? { tokens:0, success:0, failure:0, codes:[], cleaned:0 } : { tokens:1, success:0, failure:1, codes:['messaging/registration-token-not-registered :: gone'], cleaned:1 };
+    cur.result = Object.assign(res, { for:cur.at, at:new Date().toISOString() }); fire(p); }, 150);
+};
+export const setDoc = async (r, d) => { guard(r.path, 'set'); if (denied(r.path, d)) throw err('permission-denied'); D()[r.path] = JSON.parse(JSON.stringify(d)); if (live(r.path)){ fire(r.path); simServer(r.path); } };
 export const updateDoc = async (r, upd) => { (fb().upd = fb().upd || []).push(r.path + ': ' + Object.keys(upd).join(', ')); guard(r.path, 'update'); const cur = D()[r.path]; if (!cur) throw err('not-found'); for (const [k, v] of Object.entries(upd)){ const parts = k.split('.'); let o = cur; for (let i = 0; i < parts.length - 1; i++) o = o[parts[i]] = o[parts[i]] || {}; if (v && v.__del) delete o[parts[parts.length - 1]]; else o[parts[parts.length - 1]] = JSON.parse(JSON.stringify(v)); } };
 export const deleteDoc = async r => { guard(r.path, 'delete'); delete D()[r.path]; };
 export const addDoc = async (c, d) => { const id = 'auto' + Math.random().toString(36).slice(2, 8); guard(c.col + '/' + id, 'add'); D()[c.col + '/' + id] = JSON.parse(JSON.stringify(d)); return { id }; };
@@ -37,7 +50,7 @@ const colDocs = c => Object.keys(D()).filter(k => k.startsWith(c + '/') && k.spl
 export const getDocs = async c => { guard(c.col, 'list'); return { docs:colDocs(c.col) }; };
 export const onSnapshot = (r, cb, onErr) => {
   try {
-    if (r.path){ guard(r.path, 'watch'); setTimeout(() => cb(snapOf(r.id, D()[r.path])), 0); }
+    if (r.path){ guard(r.path, 'watch'); setTimeout(() => cb(snapOf(r.id, D()[r.path])), 0); if (live(r.path)){ (LV[r.path] = LV[r.path] || []).push(cb); return () => { LV[r.path] = (LV[r.path] || []).filter(x => x !== cb); }; } }
     else { guard(r.col, 'watch'); const docs = colDocs(r.col); setTimeout(() => cb({ docs, docChanges: () => docs.map(d => ({ type:'added', doc:d })) }), 0); }
   } catch(e){ setTimeout(() => onErr && onErr(e), 0); }
   return () => {};

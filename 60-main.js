@@ -5,7 +5,13 @@ let CREWS_PIN = [];
 const isStaffRole = () => !!(ME && (ME.role === 'skrbnik' || ME.role === 'dispecer'));
 const STAFF_VIEWS = ['knjiga', 'dan', 'dispecer', 'zivo', 'pacienti', 'posebnosti', 'nastavitve'];
 const logoInner = () => `${logoItem('zd')}<i></i>${logoItem('nmp')}`;
-function fillLogos(){ ['authLogos', 'railLogos', 'crewLogos'].forEach(id => { const el = $('#' + id); if (el) el.innerHTML = logoInner(); }); }
+/* Pas na prijavi in na vrhu vsake strani na telefonu ima oba logotipa; v stranski vrstici je ZD
+   čez širino pasu, znak NMP pa stoji ob imenu aplikacije. */
+function fillLogos(){
+  ['authLogos', 'pageLogos'].forEach(id => { const el = $('#' + id); if (el) el.innerHTML = logoInner(); });
+  const rail = $('#railLogos'); if (rail) rail.innerHTML = logoItem('zd');
+  ['railNmp', 'authNmp'].forEach(id => { const el = $('#' + id); if (el) el.innerHTML = logoItem('nmp'); });
+}
 
 function render(){
   if (!ME) return;
@@ -38,10 +44,17 @@ function go(view, push = true){
     if (view === 'knjiga') ensureRange(`${UI.month.y}-${pad(UI.month.m + 1)}-01`, `${UI.month.y}-${pad(UI.month.m + 1)}-31`);
     if (view === 'nastavitve') loadRemoteUsers();
   }
-  if (push && !isCrew()){ try { if (location.hash !== '#' + view) history.replaceState(null, '', '#' + view); } catch(e){} }
+  if (push && !isCrew()){ try { if (location.hash !== '#' + view) history.pushState({ v:view }, '', '#' + view); } catch(e){} }
   render(); window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', () => { const v = (location.hash || '').slice(1); if (ME && isStaffRole() && STAFF_VIEWS.includes(v) && v !== UI.view) go(v, false); });
+/* Sistemski gumb »nazaj« (Android, brskalnik): najprej zapre odprto okno, nato se vrne na prejšnji
+   zaslon. Prej je aplikacijo takoj zaprl, ker se je zgodovina samo prepisovala (replaceState). */
+window.addEventListener('popstate', () => {
+  if (UI.modal){ UI.modal = null; renderModal(); if (ME && !isCrew()){ try { history.pushState({ v:UI.view }, '', '#' + UI.view); } catch(e){} } return; }
+  const v = (location.hash || '').slice(1);
+  if (ME && isStaffRole() && STAFF_VIEWS.includes(v) && v !== UI.view) go(v, false);
+});
 
 /* ---------- Izvedba akcij ---------- */
 const dutyList = date => (S.duty[date] = S.duty[date] || []);
@@ -80,6 +93,8 @@ function onRideField(el){
   else r[f] = el.value;
   save();
   if (art.classList.contains('box')) refreshBox(art);
+  /* Odpoved/preklic prevoza mora voznik videti takoj (brez ročne ponovne objave). */
+  if (f === 'odpovedano') syncCrewDay(date);
   return { r, f };
 }
 
@@ -232,7 +247,7 @@ document.addEventListener('click', async e => {
     case 'gotoDisp': UI.dDate = date; go('dispecer'); break;
     case 'mode': { const art = el.closest('[data-ride]'); const hit = rideById(art.dataset.date, art.dataset.ride); if (hit){ hit.r.mode = el.dataset.mode; save(); refreshBox(art); } break; }
     case 'clearRide': {
-      if (el.dataset.arm){ const art = el.closest('[data-ride]'); const a2 = ensureDay(art.dataset.date); const i = a2.findIndex(r => r.id === art.dataset.ride); if (i >= 0){ a2[i] = blankRide(); if (UI.openRide === art.dataset.ride) UI.openRide = ''; save(); rerender(); toast(`Prevoz ${i + 1} počiščen`); } }
+      if (el.dataset.arm){ const art = el.closest('[data-ride]'); const a2 = ensureDay(art.dataset.date); const i = a2.findIndex(r => r.id === art.dataset.ride); if (i >= 0){ a2[i] = blankRide(); if (UI.openRide === art.dataset.ride) UI.openRide = ''; save(); syncCrewDay(art.dataset.date); rerender(); toast(`Prevoz ${i + 1} počiščen`); } }
       else armBtn(el, 'Potrdi: počisti');
       break; }
     case 'savePat': { const art = el.closest('[data-ride]'); const p = savePatientFromRide(art.dataset.date, art.dataset.ride); if (p){ toast('Pacient shranjen v bazo'); rerender(); } else toast('Najprej vpiši ime pacienta'); break; }
@@ -352,6 +367,24 @@ document.addEventListener('click', async e => {
     case 'clearLearned': S.addrBook = []; save(); rerender(); toast('Naučeni naslovi izbrisani'); break;
     case 'delUser': { const u = USERS.find(x => x.id === el.dataset.id); USERS = USERS.filter(x => x.id !== el.dataset.id); S.staff.forEach(s => { if (s.userId === el.dataset.id) s.userId = ''; }); saveUsers(); audit('uporabnik.izbrisan', { uporabnik:u && u.username }); save(); rerender(); break; }
     case 'reloadUsers': await loadRemoteUsers(); rerender(); break;
+    case 'notifOn': await NOTIF.ask(); break;
+    case 'notifOff': NOTIF.savePref({ on:false }); toast('Obvestila izklopljena'); scheduleRender(); break;
+    case 'pushTest': await NOTIF.serverTest(); break;
+    case 'notifTest': { const ok = await NOTIF.send('Preizkusno obvestilo', 'Obvestila delujejo. Tako boš obveščen ob objavi ali spremembi razporeda.', 'preizkus'); if (!ok) toast('Obvestila niso vklopljena (dovoli jih v brskalniku).'); break; }
+    case 'crewToPosadka': {
+      if (!isAdmin()) break;
+      const todo = BACKEND === 'firebase' ? USERS_REMOTE.filter(u => isCrewRole(u.role) && u.role !== 'posadka') : USERS.filter(u => isCrewRole(u.role) && u.role !== 'posadka');
+      if (!todo.length){ toast('Vsi računi posadke so že »posadka«'); break; }
+      for (const u of todo){
+        if (BACKEND === 'firebase') await DB.patch('users/' + u.id, { set:{ role:'posadka' }, del:[], n:1 });
+        else u.role = 'posadka';
+      }
+      if (BACKEND !== 'firebase') saveUsers();
+      audit('uporabnik.vloga', { vloga:'posadka', stevilo:todo.length });
+      if (BACKEND === 'firebase') await loadRemoteUsers();
+      rerender(); toast(`Spremenjenih računov: ${todo.length}`);
+      break;
+    }
     case 'selfTest': { UI.selfTest = { running:true }; rerender(); const results = await runSelfTest(); UI.selfTest = { running:false, results, at:Date.now() }; audit('varnostni.preizkus', { neuspesnih:results.filter(r => r.pass === false).length }); rerender(); break; }
     case 'loadAudit': await loadAudit(); break;
     case 'rmLogo': store.del('kp.logo.' + el.dataset.k); fillLogos(); rerender(); break;
@@ -373,6 +406,14 @@ document.addEventListener('click', async e => {
         SY.snap = {}; loadAddr(); PLAN_CACHE.clear(); rev++; audit('podatki.uvoz', { verzija:o.version || 1 }); await flush().catch(() => {}); toast('Podatki uvoženi'); rerender();
       } catch(err){ toast('Uvoz ni uspel: datoteka ni veljavna kopija'); } break; }
     case 'rmDemo': removeDemo(); rerender(); toast('Primeri odstranjeni'); break;
+    case 'loadDemo': {
+      if (!isAdmin()) break;
+      if (hasDemo()){ toast('Primeri so že naloženi. Najprej jih odstrani, če jih želiš znova.'); break; }
+      el.disabled = true;
+      await seedDemo(null, { users: BACKEND !== 'firebase' });   // v skupni bazi računov ne ustvarjamo (prijava gre prek Firebase)
+      save(); rerender();
+      toast(BACKEND === 'firebase' ? 'Primeri naloženi. Račune za posadko ustvari v Firebase konzoli.' : 'Primeri naloženi: pacienti, posadke in prevozi za danes in jutri');
+      break; }
     case 'wipe': {
       if (BACKEND === 'firebase' || !isAdmin()) break;
       if (el.dataset.arm){ DB.wipe(); const keep = S.settings; S = defaultState(); S.settings = keep; SY.snap = {}; PLAN_CACHE.clear(); rev++; save(); rerender(); toast('Podatki izbrisani'); }
@@ -673,16 +714,15 @@ async function login(u){
   lastActivity = Date.now();
   $('#auth').hidden = true; $('#app').hidden = false;
   document.body.dataset.role = ME.role; $('#app').classList.toggle('crewmode', isCrew());
-  $('#crewLogos').hidden = !isCrew();
-  $('#uName').textContent = ME.name; $('#uRole').textContent = ROLES[ME.role] || ME.role; $('#avatar').textContent = (ME.name || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  $('#uName').textContent = ME.name; updateUserRoleLabel(); $('#avatar').textContent = (ME.name || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
   fillLogos();
   const d = new Date(); UI.month = { y:d.getFullYear(), m:d.getMonth() };
   UI.date = todayStr(); UI.dDate = d.getHours() >= 12 ? addDays(todayStr(), 1) : todayStr(); UI.lDate = todayStr();
   const h = (location.hash || '').slice(1); UI.view = isCrew() ? 'moji' : (STAFF_VIEWS.includes(h) ? h : 'knjiga');
   applyTheme();
   audit('prijava', {});
-  if (isCrew()){ startCrew(); render(); }
-  else { render(); await startSync(); loadRemoteUsers(); render(); }
+    if (isCrew()){ startCrew(); render(); initWebPush(true); }
+    else { render(); await startSync(); loadRemoteUsers(); render(); }
 }
 async function logout(msg = ''){
   if (ME) audit('odjava', {});
@@ -704,20 +744,165 @@ function applyTheme(force){
   const b = $('#themeBtn'); if (b) b.textContent = 'Tema: ' + ({ dark:'temna', light:'svetla' }[t] || 'samodejno');
 }
 
+/* ---------- Web Push (iPhone in namizni brskalnik) ----------
+   Na Androidu (APK) obvestila dostavi nativna FCM plast, zato tu ne naredimo nič.
+   Na iPhonu Web Push deluje le, ko je aplikacija dodana na domači zaslon (iOS 16.4+) in ko je
+   v config.js vpisan Web Push ključ (VAPID) iz Firebase konzole. */
+let webPushBusy = false;
+let webPushAt = 0;
+/* Za delo brez povezave IN za potisna obvestila je en sam service worker: sw.js z obsegom /.
+   Na iPhonu je to bistveno: obvestilo prikaže le service worker, ki ima naročnino, in vsak
+   dogodek push mora takoj prikazati vidno obvestilo (glej sw.js). Zato ne registriramo več
+   ločenega /push/firebase-messaging-sw.js. */
+const pushSWURL = () => new URL('sw.js', document.baseURI).pathname;
+const pushScopeURL = () => new URL('./', document.baseURI).pathname;
+/* Naročnino na potisna obvestila, ki je ne uporabljamo več, prekličemo.
+   Mrtva (preklicana) naročnina je na iPhonu najpogostejši vzrok, da sporočila tiho izginejo. */
+async function dropPushSub(reg){
+  try {
+    const s = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+    if (s && s.unsubscribe) await s.unsubscribe();
+  } catch(e){}
+}
+/* Stare ločene registracije za obvestila (firebase-messaging-sw.js, tudi v /push/) odstranimo:
+   dve registraciji pomenita dve naročnini in na iPhonu izgubljena obvestila. */
+async function cleanupPushSW(){
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    for (const r of regs){
+      const u = (r.active && r.active.scriptURL) || (r.waiting && r.waiting.scriptURL) || (r.installing && r.installing.scriptURL) || '';
+      if (/firebase-messaging-sw\.js$/.test(u)){ await dropPushSub(r); try { await r.unregister(); } catch(e){} }
+    }
+  } catch(e){}
+}
+async function initWebPush(force){
+  const setState = st => { if (NOTIF.pushState !== st){ NOTIF.pushState = st; try { scheduleRender(); } catch(e){} } };
+  try {
+    if (BACKEND !== 'firebase' || !ME || !DB) return;
+    if (typeof window !== 'undefined' && window.Android) return;                      // APK: nativni FCM
+    if (typeof Notification === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)){ setState('unsupported'); return; }
+    const key = (typeof KPC !== 'undefined' && KPC.webPush && KPC.webPush.vapidKey) || '';
+    if (!key || /VSTAVI|YOUR_/i.test(key)){ setState('nokey'); return; }               // brez ključa Web Push ni mogoč
+    if (webPushBusy) return;
+    if (!force && Date.now() - webPushAt < 120000) return;                            // ob vrnitvi v aplikacijo ne obremenjuj FCM vsakič
+    webPushAt = Date.now();
+    webPushBusy = true;
+    try {
+      await cleanupPushSW();
+      /* Dovoljenje se na iPhonu zahteva SAMO s pritiskom na gumb (NOTIF.ask → initWebPush),
+         sicer ga Safari zavrne in ga kasneje ni več mogoče dobiti. */
+      if (Notification.permission !== 'granted'){ setState('perm'); return; }
+      const base = `https://www.gstatic.com/firebasejs/${KPC.sdkVersion || '10.14.1'}/`;
+      const M = await import(base + 'firebase-messaging.js');
+      const reg = await navigator.serviceWorker.register(pushSWURL(), { scope:pushScopeURL() });
+      /* Naročnino ustvarimo šele, ko je ta service worker aktiven – sicer je nima kdo prikazati. */
+      const w = reg.installing || reg.waiting;
+      if (w) await new Promise(res => { const done = () => { if (w.state === 'activated') res(); }; w.addEventListener('statechange', done); setTimeout(res, 8000); });
+      if (!reg.active) await Promise.race([navigator.serviceWorker.ready, new Promise(res => setTimeout(res, 8000))]);
+      const msg = M.getMessaging();
+      const subOf = async () => { try { return await reg.pushManager.getSubscription(); } catch(e){ return null; } };
+      /* Naročnina mora obstajati v TEM service workerju (sw.js). iOS jo lahko tiho prekliče;
+         Firebase pa v tem primeru vrne STAR shranjeni žeton, strežnik pošilja vanj in sporočila
+         izginejo – vidijo se le še v aplikaciji. Zato: če naročnine ni (ali je stara več kot
+         7 dni), star žeton izbrišemo in ustvarimo novo naročnino. */
+      const lastRot = Number(store.get('kp.pushRotated') || 0) || 0;
+      let sub = await subOf();
+      if (!sub || Date.now() - lastRot > 7 * 86400000){
+        try { await M.deleteToken(msg); } catch(e){}
+        await dropPushSub(reg);
+        store.set('kp.pushRotated', String(Date.now()));
+        sub = await subOf();
+      }
+      /* getToken ob vsakem klicu vrne veljavni žeton; če ga je iOS zamenjal, se novi vpiše v bazo. */
+      let token = null;
+      try { token = await M.getToken(msg, { vapidKey:key, serviceWorkerRegistration:reg }); }
+      catch(err){
+        /* drugi poskus z novo naročnino (okvarjen žeton se ne popravi sam) */
+        try { await M.deleteToken(msg); } catch(e){}
+        await dropPushSub(reg);
+        token = await M.getToken(msg, { vapidKey:key, serviceWorkerRegistration:reg });
+      }
+      sub = await subOf();
+      /* »ok« samo, če je žeton res shranjen v bazi; sicer strežnik nima komu pošiljati. */
+      if (token && sub){ const saved = await window.onFcmToken(token, 'web'); setState(saved ? 'ok' : 'savefail'); }
+      else setState('error');
+    } finally { webPushBusy = false; }
+  } catch(e){ webPushBusy = false; setState('error'); console.warn('Web Push', e); }
+}
+window.addEventListener('kp-resume', () => { if (ME && isCrew()){ initWebPush(); } });
+/* Ob vrnitvi v aplikacijo (iOS lahko naročnino tiho prekine): preveri žeton in ga po potrebi obnovi. */
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ try { if (ME && isCrew()) initWebPush(); } catch(e){} } });
+
+/* ---------- FCM: posreduj konfiguracijo nativni plasti in shrani token ---------- */
+function pushFcmConfig(){
+  try {
+    if (window.Android && typeof window.Android.setFirebaseConfig === 'function' && typeof KPC !== 'undefined' && KPC.firebase) {
+      window.Android.setFirebaseConfig(JSON.stringify(KPC.firebase));
+    }
+  } catch(e){}
+}
+pushFcmConfig();
+window.addEventListener('kp-request-fcm-config', pushFcmConfig);
+/* Oznaka naprave: vsaka naprava (iPhone, drug telefon, računalnik) ima svoj žeton v users/{uid}.webTokens,
+   zato se naprave med seboj ne prepisujejo (prej je en sam webToken držal samo zadnjo napravo). */
+function deviceId(){
+  let v = ''; try { v = String(store.get('kp.devId') || ''); } catch(e){}
+  if (!/^[a-z0-9]{6,24}$/.test(v)){ v = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-5); try { store.set('kp.devId', v); } catch(e){} }
+  return v;
+}
+/* Vrne true, če je žeton v bazi (že prej ali zdaj shranjen); false, če shranjevanje ni uspelo. */
+window.onFcmToken = async (token, kind) => {
+  try {
+    if (BACKEND !== 'firebase' || !ME || !DB) return false;
+    const uid = (DB.auth && DB.auth.currentUser) ? DB.auth.currentUser.uid : null;
+    if (!uid || !token) return false;
+    let prev = null;
+    try { prev = await DB.get('users/' + uid, { server:true }); } catch(e){ prev = await DB.get('users/' + uid); }   // najprej strežnik (ne star predpomnilnik)
+    const web = kind === 'web';
+    const now = new Date().toISOString();
+    if (!web){
+      if (prev && prev.fcmToken === token) return true;                               // žeton je že pravi
+      await DB.set('users/' + uid, Object.assign({}, prev || {}, { fcmToken:token, fcmUpdatedAt:now }));
+      return true;
+    }
+    const id = deviceId(), map = Object.assign({}, (prev && prev.webTokens && typeof prev.webTokens === 'object') ? prev.webTokens : {});
+    const cur = map[id];
+    // enak žeton, zapisan v zadnjih 7 dneh → nič za narediti (en zapis na teden, ne ob vsakem odprtju)
+    if (cur && cur.t === token && Date.now() - (Date.parse(cur.at) || 0) < 7 * 86400000) return true;
+    map[id] = { t:token, at:now };
+    Object.keys(map).forEach(k => { const e = map[k]; if (k !== id && (!e || typeof e !== 'object' || e.t === token || Date.now() - (Date.parse(e.at) || 0) > 60 * 86400000)) delete map[k]; });
+    const keys = Object.keys(map);
+    if (keys.length > 8) keys.filter(k => k !== id).sort((a, b) => String(map[a].at).localeCompare(String(map[b].at))).slice(0, keys.length - 8).forEach(k => delete map[k]);
+    try {
+      await DB.set('users/' + uid, Object.assign({}, prev || {}, { webToken:token, webUpdatedAt:now, webTokens:map }));
+    } catch(e){
+      /* Starejša pravila Firestore polja webTokens ne poznajo: shrani vsaj zadnji žeton (kot prej). */
+      console.warn('onFcmToken webTokens', e);
+      await DB.set('users/' + uid, Object.assign({}, prev || {}, { webToken:token, webUpdatedAt:now }));
+    }
+    return true;
+  } catch(e){ console.warn('onFcmToken save', e); return false; }
+};
+
 /* ---------- Primeri (izmišljeni podatki) ---------- */
-async function seedDemo(pw){
+async function seedDemo(pw, opts = {}){
   const today = todayStr(), tom = addDays(today, 1), d = n => addDays(today, n);
   const names = [['Matej V.','redna'],['Tina R.','redna'],['Luka B.','NN'],['Nina S.','redna'],['Boštjan Z.','redna'],['Maja T.','NN']];
-  S.staff = names.map(([name, team]) => ({ id:uid(), name, team, demo:true, userId:'' }));
+  // obstoječi zaposleni ostanejo: imena primerov se dodajo samo, če jih še ni
+  names.forEach(([name, team]) => { if (!S.staff.some(s => norm(s.name) === norm(name))) S.staff.push({ id:uid(), name, team, demo:true, userId:'' }); });
   const st = n => S.staff.find(s => s.name === n);
-  // demo računi posadke (isto geslo kot skrbnik; odstranijo se z "Odstrani vse primere")
-  for (const [un, nm, role, staff] of [['voznik.demo', 'Matej V. (demo)', 'voznik', 'Matej V.'], ['spremljevalec.demo', 'Nina S. (demo)', 'spremljevalec', 'Nina S.'], ['voznik2.demo', 'Boštjan Z. (demo)', 'voznik', 'Boštjan Z.']]){
-    const u = await makeUser(un, nm, role, pw, { staffId:st(staff).id, demo:true }); USERS.push(u); st(staff).userId = u.id;
+  // demo računi posadke (isto geslo kot skrbnik; odstranijo se z "Odstrani vse primere"); v skupni bazi jih ne ustvarjamo
+  if (opts.users !== false){
+    for (const [un, nm, role, staff] of [['voznik.demo', 'Matej V. (demo)', 'voznik', 'Matej V.'], ['spremljevalec.demo', 'Nina S. (demo)', 'spremljevalec', 'Nina S.'], ['voznik2.demo', 'Boštjan Z. (demo)', 'voznik', 'Boštjan Z.']]){
+      const u = await makeUser(un, nm, role, pw, { staffId:st(staff).id, demo:true }); USERS.push(u); st(staff).userId = u.id;
+    }
+    saveUsers();
   }
-  saveUsers();
   const mkDuty = (n, role, team) => ({ id:uid(), name:n, staffId:st(n).id, team:team || st(n).team, role:role || 'voznik', from:'', to:'', ot:0, vehicleId:'', demo:true });
-  S.duty[today] = isStandby(today) ? [mkDuty('Matej V.', 'voznik', 'pripravljenost'), mkDuty('Nina S.', 'spremljevalec', 'pripravljenost')] : [mkDuty('Matej V.'), mkDuty('Boštjan Z.'), mkDuty('Maja T.')];
-  S.duty[tom] = isStandby(tom) ? [mkDuty('Tina R.', 'voznik', 'pripravljenost'), mkDuty('Nina S.', 'spremljevalec', 'pripravljenost')] : [{ ...mkDuty('Matej V.'), from:'05:30' }, mkDuty('Tina R.'), mkDuty('Luka B.'), mkDuty('Nina S.', 'spremljevalec')];
+  // obstoječa posadka na dan se ne izbriše: primeri se dodajo, imena, ki so že na seznamu, se preskočijo
+  const putDuty = (date, list) => { const cur = S.duty[date] || []; S.duty[date] = [...cur, ...list.filter(x => !cur.some(y => norm(y.name) === norm(x.name)))]; };
+  putDuty(today, isStandby(today) ? [mkDuty('Matej V.', 'voznik', 'pripravljenost'), mkDuty('Nina S.', 'spremljevalec', 'pripravljenost')] : [mkDuty('Matej V.'), mkDuty('Boštjan Z.'), mkDuty('Maja T.')]);
+  putDuty(tom, isStandby(tom) ? [mkDuty('Tina R.', 'voznik', 'pripravljenost'), mkDuty('Nina S.', 'spremljevalec', 'pripravljenost')] : [{ ...mkDuty('Matej V.'), from:'05:30' }, mkDuty('Tina R.'), mkDuty('Luka B.'), mkDuty('Nina S.', 'spremljevalec')]);
   // pacienti in nalogi (različna stanja, da se vidijo opozorila)
   const nl = (vrsta, od, do_, extra = {}) => ({ ...blankNalog(vrsta, od), veljaDo:do_, auto:false, stevilka:'DEMO-' + Math.floor(1000 + Math.random() * 9000), narocnik:'ZD Brežice (osebni zdravnik)', zdravnik:'dr. Primer Vzorec', razlog:'Dializa', od:'', do:'Dializni center Krško', ...extra });
   const pt = (name, addr, phone, mode, dia, naloge) => { const p = blankPatient({ name, addr, phone, mode, dt:dia ? { t:diaTermOf(dia), d:dia === 'D3' ? [2, 4, 6] : [1, 3, 5] } : null, color:nextColor(), demo:true, naloge:naloge.map(n => ({ ...n, od:n.od || addr })) }); S.patients.push(p); return p; };
@@ -731,7 +916,12 @@ async function seedDemo(pw){
   pt('Marija Vzorec', 'Čatež ob Savi 12', '031 000 102', 'sede', '', [nl('enkratna', tom, tom, { razlog:'Specialistični pregled', do:'UKC Ljubljana' })]);
   pt('Franc Zgled', 'Cesta prvih borcev 14, Brežice', '031 000 103', 'leze', '', [nl('zdravljenje', d(-10), d(20), { razlog:'Obsevanje', do:'Onkološki inštitut Ljubljana' })]);
   pt('Slavka Zgled', 'Artiče 21', '031 000 108', 'sede', '', []);
-  const put = (date, list) => { const a = ensureDay(date); list.forEach((x, i) => { const p = S.patients.find(q => q.name === x.name); Object.assign(a[i], { ...blankRide(), mode:'sede', ...x, demo:true, patientId:p ? p.id : '', nalogId:p && activeNalog(p, date) ? activeNalog(p, date).id : '' }); }); };
+  // primeri se vpišejo v prosta mesta: obstoječi vpisi ostanejo nedotaknjeni
+  const put = (date, list) => {
+    let a = ensureDay(date), free = a.filter(r => !isFilled(r));
+    while (free.length < list.length){ addSlots(date, 5); a = ensureDay(date); free = a.filter(r => !isFilled(r)); }
+    list.forEach((x, i) => { const p = S.patients.find(q => q.name === x.name); Object.assign(free[i], { ...blankRide(), mode:'sede', ...x, demo:true, patientId:p ? p.id : '', nalogId:p && activeNalog(p, date) ? activeNalog(p, date).id : '' }); });
+  };
   put(tom, [
     { name:'Ivan Primer', time:'08:30', from:'Dobova 25', to:'UKC Ljubljana', phone:'031 000 101' },
     { name:'Marija Vzorec', time:'08:45', from:'Čatež ob Savi 12', to:'UKC Ljubljana', phone:'031 000 102' },
