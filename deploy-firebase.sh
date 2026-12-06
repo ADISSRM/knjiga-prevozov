@@ -33,10 +33,31 @@ else
   FB=(npx -y firebase-tools@latest)
 fi
 
+# Firebase CLI prebere končne točke (notifyCrewChange, pushSelfTest) iz LOKALNO
+# nameščenega paketa firebase-functions. Brez functions/node_modules javi
+# "Couldn't find firebase-functions package in your source code". Zato odvisnosti
+# namestimo vnaprej (npm ci uporabi priloženi package-lock.json).
+if [ ! -d functions/node_modules/firebase-functions ]; then
+  echo "Nameščam odvisnosti funkcij (functions/) …"
+  if [ -f functions/package-lock.json ]; then
+    ( cd functions && npm ci --no-audit --no-fund )
+  else
+    ( cd functions && npm install --no-audit --no-fund )
+  fi
+fi
+
+# Preveri, da se koda funkcij sploh naloži, preden se pošlje v oblak.
+echo "Preverjam, ali se funkcije naložijo …"
+if ! ( cd functions && node -e "const m=require('./index.js');const k=Object.keys(m);if(!k.length)process.exit(1);process.stdout.write('  izvozi: '+k.join(', ')+'\n')" ); then
+  echo "NAPAKA: functions/index.js se ne naloži. Podrobnosti zgoraj." >&2
+  exit 1
+fi
+echo
+
 # Prijava je pogoj; brez nje deploy ne more uspeti.
 if ! "${FB[@]}" projects:list >/dev/null 2>&1; then
   echo "Nisi prijavljen v Firebase (ali projekt $PROJECT ni dostopen)."
-  echo "Poženi:  npx -y firebase-tools@latest login"
+  echo "Poženi:  npx -y firebase-tools@latest login --no-localhost"
   echo "nato znova:  bash deploy-firebase.sh"
   exit 1
 fi
