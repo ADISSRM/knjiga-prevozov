@@ -369,6 +369,7 @@ document.addEventListener('click', async e => {
     case 'reloadUsers': await loadRemoteUsers(); rerender(); break;
     case 'notifOn': await NOTIF.ask(); break;
     case 'notifOff': NOTIF.savePref({ on:false }); toast('Obvestila izklopljena'); scheduleRender(); break;
+    case 'pushTest': await NOTIF.serverTest(); break;
     case 'notifTest': { const ok = await NOTIF.send('Preizkusno obvestilo', 'Obvestila delujejo. Tako boš obveščen ob objavi ali spremembi razporeda.', 'preizkus'); if (!ok) toast('Obvestila niso vklopljena (dovoli jih v brskalniku).'); break; }
     case 'crewToPosadka': {
       if (!isAdmin()) break;
@@ -720,7 +721,7 @@ async function login(u){
   const h = (location.hash || '').slice(1); UI.view = isCrew() ? 'moji' : (STAFF_VIEWS.includes(h) ? h : 'knjiga');
   applyTheme();
   audit('prijava', {});
-    if (isCrew()){ startCrew(); render(); initWebPush(true); }
+    if (isCrew()){ startCrew(); render(); initWebPush(true); saveAndroidToken(); }
     else { render(); await startSync(); loadRemoteUsers(); render(); }
 }
 async function logout(msg = ''){
@@ -822,7 +823,8 @@ async function initWebPush(force){
         token = await M.getToken(msg, { vapidKey:key, serviceWorkerRegistration:reg });
       }
       sub = await subOf();
-      if (token && sub){ await window.onFcmToken(token, 'web'); setState('ok'); }
+      /* »ok« samo, če je žeton res shranjen v bazi; sicer strežnik nima komu pošiljati. */
+      if (token && sub){ const saved = await window.onFcmToken(token, 'web'); setState(saved ? 'ok' : 'savefail'); }
       else setState('error');
     } finally { webPushBusy = false; }
   } catch(e){ webPushBusy = false; setState('error'); console.warn('Web Push', e); }
@@ -839,20 +841,57 @@ function pushFcmConfig(){
     }
   } catch(e){}
 }
+/* APK (Android): nativni FCM žeton v bazo. window.onFcmToken potrebuje prijavljenega
+   uporabnika, nativna plast pa žeton pošlje ob zagonu (pred prijavo), zato ga tu preberemo,
+   ko je prijava že opravljena – ob prijavi, ob vrnitvi v ospredje in ob vklopu obvestil. */
+function saveAndroidToken(){
+  try {
+    if (!window.Android || typeof window.Android.getFcmToken !== 'function') return;
+    const t = window.Android.getFcmToken();
+    if (t) window.onFcmToken(t, 'android');
+  } catch(e){}
+}
 pushFcmConfig();
 window.addEventListener('kp-request-fcm-config', pushFcmConfig);
+/* Oznaka naprave: vsaka naprava (iPhone, drug telefon, računalnik) ima svoj žeton v users/{uid}.webTokens,
+   zato se naprave med seboj ne prepisujejo (prej je en sam webToken držal samo zadnjo napravo). */
+function deviceId(){
+  let v = ''; try { v = String(store.get('kp.devId') || ''); } catch(e){}
+  if (!/^[a-z0-9]{6,24}$/.test(v)){ v = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-5); try { store.set('kp.devId', v); } catch(e){} }
+  return v;
+}
+/* Vrne true, če je žeton v bazi (že prej ali zdaj shranjen); false, če shranjevanje ni uspelo. */
 window.onFcmToken = async (token, kind) => {
   try {
-    if (BACKEND !== 'firebase' || !ME || !DB) return;
+    if (BACKEND !== 'firebase' || !ME || !DB) return false;
     const uid = (DB.auth && DB.auth.currentUser) ? DB.auth.currentUser.uid : null;
-    if (!uid || !token) return;
-    const prev = await DB.get('users/' + uid);
+    if (!uid || !token) return false;
+    let prev = null;
+    try { prev = await DB.get('users/' + uid, { server:true }); } catch(e){ prev = await DB.get('users/' + uid); }   // najprej strežnik (ne star predpomnilnik)
     const web = kind === 'web';
-    const field = web ? 'webToken' : 'fcmToken';
-    const stamp = web ? 'webUpdatedAt' : 'fcmUpdatedAt';
-    if (prev && prev[field] === token) return;                                       // žeton je že pravi
-    await DB.set('users/' + uid, Object.assign({}, prev || {}, { [field]: token, [stamp]: new Date().toISOString() }));
-  } catch(e){ console.warn('onFcmToken save', e); }
+    const now = new Date().toISOString();
+    if (!web){
+      if (prev && prev.fcmToken === token) return true;                               // žeton je že pravi
+      await DB.set('users/' + uid, Object.assign({}, prev || {}, { fcmToken:token, fcmUpdatedAt:now }));
+      return true;
+    }
+    const id = deviceId(), map = Object.assign({}, (prev && prev.webTokens && typeof prev.webTokens === 'object') ? prev.webTokens : {});
+    const cur = map[id];
+    // enak žeton, zapisan v zadnjih 7 dneh → nič za narediti (en zapis na teden, ne ob vsakem odprtju)
+    if (cur && cur.t === token && Date.now() - (Date.parse(cur.at) || 0) < 7 * 86400000) return true;
+    map[id] = { t:token, at:now };
+    Object.keys(map).forEach(k => { const e = map[k]; if (k !== id && (!e || typeof e !== 'object' || e.t === token || Date.now() - (Date.parse(e.at) || 0) > 60 * 86400000)) delete map[k]; });
+    const keys = Object.keys(map);
+    if (keys.length > 8) keys.filter(k => k !== id).sort((a, b) => String(map[a].at).localeCompare(String(map[b].at))).slice(0, keys.length - 8).forEach(k => delete map[k]);
+    try {
+      await DB.set('users/' + uid, Object.assign({}, prev || {}, { webToken:token, webUpdatedAt:now, webTokens:map }));
+    } catch(e){
+      /* Starejša pravila Firestore polja webTokens ne poznajo: shrani vsaj zadnji žeton (kot prej). */
+      console.warn('onFcmToken webTokens', e);
+      await DB.set('users/' + uid, Object.assign({}, prev || {}, { webToken:token, webUpdatedAt:now }));
+    }
+    return true;
+  } catch(e){ console.warn('onFcmToken save', e); return false; }
 };
 
 /* ---------- Primeri (izmišljeni podatki) ---------- */

@@ -52,7 +52,7 @@ const stubs = {
 const origLoad = Module._load;
 Module._load = function(req, ...rest){ return stubs[req] || origLoad.call(this, req, ...rest); };
 const origLog = console.log; console.log = (...a) => logs.push(a);
-const fns = require(path.join(__dirname, 'index.js'));
+const fns = require(path.join(__dirname, 'functions', 'index.js'));
 console.log = origLog;
 Module._load = origLoad;
 

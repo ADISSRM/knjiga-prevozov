@@ -1,5 +1,5 @@
-/* Žig različice: c86a135da4 (sestavljeno z build-app.js) */
-window.KP_BUILD = 'c86a135da4';
+/* Žig različice: 01644df3f1 (sestavljeno z build-app.js) */
+window.KP_BUILD = '01644df3f1';
 'use strict';
 /* =====================================================================
    PODATKI: naselja Občine Brežice, ustanove, privzete nastavitve
@@ -7051,6 +7051,7 @@ const NOTIF = {
       this.savePref({ on:true });
       toast('Obvestila so vklopljena');
       this.send('Obvestila so vklopljena', 'Ko dispečer objavi razpored ali ga spremeni, dobiš obvestilo.', 'preizkus');
+      saveAndroidToken();
       scheduleRender();
       return;
     }
@@ -7406,6 +7407,8 @@ function resumeSync(){
     try { if (ME && isCrew()){ crewWatch(); refreshCrewDocs(); } } catch(e){}
     // potisni žeton na iPhonu: ob vsaki vrnitvi preveri, ali je še veljaven (iOS ga lahko tiho zamenja)
     try { if (ME && isCrew() && typeof initWebPush === 'function') initWebPush(); } catch(e){}
+    // APK: preveri, ali je nativna plast medtem dobila nov FCM žeton (onNewToken), in ga vpiši v bazo
+    try { if (ME && isCrew() && typeof saveAndroidToken === 'function') saveAndroidToken(); } catch(e){}
   }, 250);
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resumeSync(); });
@@ -9817,7 +9820,7 @@ async function login(u){
   const h = (location.hash || '').slice(1); UI.view = isCrew() ? 'moji' : (STAFF_VIEWS.includes(h) ? h : 'knjiga');
   applyTheme();
   audit('prijava', {});
-    if (isCrew()){ startCrew(); render(); initWebPush(true); }
+    if (isCrew()){ startCrew(); render(); initWebPush(true); saveAndroidToken(); }
     else { render(); await startSync(); loadRemoteUsers(); render(); }
 }
 async function logout(msg = ''){
@@ -9935,6 +9938,16 @@ function pushFcmConfig(){
     if (window.Android && typeof window.Android.setFirebaseConfig === 'function' && typeof KPC !== 'undefined' && KPC.firebase) {
       window.Android.setFirebaseConfig(JSON.stringify(KPC.firebase));
     }
+  } catch(e){}
+}
+/* APK (Android): nativni FCM žeton v bazo. window.onFcmToken potrebuje prijavljenega
+   uporabnika, nativna plast pa žeton pošlje ob zagonu (pred prijavo), zato ga tu preberemo,
+   ko je prijava že opravljena – ob prijavi, ob vrnitvi v ospredje in ob vklopu obvestil. */
+function saveAndroidToken(){
+  try {
+    if (!window.Android || typeof window.Android.getFcmToken !== 'function') return;
+    const t = window.Android.getFcmToken();
+    if (t) window.onFcmToken(t, 'android');
   } catch(e){}
 }
 pushFcmConfig();

@@ -18,6 +18,15 @@
       android:hardwareAccelerated="true"
       android:usesCleartextTraffic="false">
 
+    <!-- FCM: privzeti kanal in ikona, če sporočilo kanala ne navede (drugače sistem ustvari
+         svoj kanal »Miscellaneous« in obvestilo je lahko tiho). Ime se mora ujemati s kp-notif. -->
+    <meta-data
+        android:name="com.google.firebase.messaging.default_notification_channel_id"
+        android:value="kp-notif" />
+    <meta-data
+        android:name="com.google.firebase.messaging.default_notification_icon"
+        android:resource="@drawable/ic_launcher" />
+
     <service
         android:name=".MyFirebaseMessagingService"
         android:exported="false">

@@ -32,6 +32,36 @@ const NOTIF = {
   enabled(){ return this.supported() && this.pref().on !== false && this.permission() === 'granted'; },
   /* Stanje potisnih obvestil (iPhone/brskalnik): 'idle' | 'ok' | 'nokey' | 'perm' | 'unsupported' | 'error' */
   pushState: 'idle',
+  /* Preizkus strežnika: 'idle' | 'wait' | 'ok' | 'bad' | 'noreply' | 'error' */
+  testState: 'idle', testMsg: '',
+  /* Preizkus od konca do konca: aplikacija zapiše pushTests/{uid}, funkcija pushSelfTest na strežniku
+     pošlje PRAVO potisno sporočilo na vse žetone računa in zapiše, kaj je odgovoril Apple/Google.
+     Tako se vidi, kateri korak odpove (funkcija ni nameščena, žetona ni v bazi, žeton je mrtev, ali je sporočilo oddano). */
+  async serverTest(){
+    if (BACKEND !== 'firebase' || !DB || !DB.auth || !DB.auth.currentUser){ toast('Preizkus strežnika deluje samo v skupni bazi (Firebase).'); return; }
+    if (this.testState === 'wait') return;
+    const set = (st, msg) => { this.testState = st; this.testMsg = msg; scheduleRender(); };
+    set('wait', 'Preizkus teče: najprej preverim žeton te naprave, nato strežnik pošlje sporočilo …');
+    try { if (!this.androidBridge() && typeof initWebPush === 'function') await initWebPush(true); } catch(e){}
+    const at = new Date().toISOString(), path = 'pushTests/' + DB.auth.currentUser.uid;
+    let done = false, unsub = null, timer = null;
+    const finish = (st, msg) => { if (done) return; done = true; clearTimeout(timer); try { if (unsub) unsub(); } catch(e){} set(st, msg); };
+    try {
+      unsub = DB.watchDoc(path, d => { if (d && d.result && d.result.for === at) finish(...this.describeTest(d.result)); });
+      timer = setTimeout(() => finish('noreply', 'Strežnik se v 25 sekundah ni odzval. Funkcija pushSelfTest verjetno ni nameščena (Firebase → Functions: pričakovani sta notifyCrewChange in pushSelfTest, regija europe-west1; načrt mora biti Blaze) ali pa strežnik ne more brati baze. Namesti funkcije in poskusi znova.'), 25000);
+      await DB.set(path, { at });
+    } catch(e){
+      finish('error', /permission|denied/i.test(String(e && (e.code || e.message))) ? 'Pravila Firestore preizkusa še ne dovoljujejo: v Firebase konzoli objavi novo različico datoteke firestore.rules.' : 'Preizkusa ni bilo mogoče zagnati (' + String(e && (e.code || e.message) || e).slice(0, 120) + ').');
+    }
+  },
+  describeTest(res){
+    const n = Number(res.success) || 0, f = Number(res.failure) || 0, t = Number(res.tokens) || 0;
+    const codes = (res.codes || []).join('; ');
+    if (!t) return ['bad', 'Strežnik je preizkus prejel, a v tvojem profilu ni nobenega potisnega žetona' + (codes ? ' (' + codes + ')' : '') + '. Pritisni »Vklopi obvestila« ali se odjavi in znova prijavi, nato ponovi preizkus.'];
+    if (n && !f) return ['ok', 'Strežnik je sporočilo oddal na ' + n + ' ' + slN(n, 'napravo', 'napravi', 'naprave', 'naprav') + '. V nekaj sekundah se mora na telefonu pokazati »Preizkus obvestil«. Če se ne: iPhone → Nastavitve → Obvestila → Prevozi (dovoli obvestila in pasice), izklopi Osredotočenost ali Ne moti in preveri, da aplikacijo odpiraš z domačega zaslona.'];
+    if (n) return ['ok', 'Oddano na ' + n + ', zavrnjeno na ' + f + ' (' + codes + '). Zavrnjene žetone je strežnik odstranil; ta naprava naj bi obvestilo dobila.'];
+    return ['bad', 'Apple/Google je žeton zavrnil: ' + codes + '.' + (res.cleaned ? ' Strežnik je mrtev žeton odstranil.' : '') + ' Pritisni »Vklopi obvestila« ali se odjavi in znova prijavi, nato ponovi preizkus.'];
+  },
   seenKey(date){ return 'kp.notif.seen.' + date; },
   seen(date){ return store.get(this.seenKey(date)); },
   markSeen(date, sig){ store.set(this.seenKey(date), sig); },
@@ -44,6 +74,7 @@ const NOTIF = {
       this.savePref({ on:true });
       toast('Obvestila so vklopljena');
       this.send('Obvestila so vklopljena', 'Ko dispečer objavi razpored ali ga spremeni, dobiš obvestilo.', 'preizkus');
+      saveAndroidToken();
       scheduleRender();
       return;
     }
@@ -55,7 +86,7 @@ const NOTIF = {
     toast('Obvestila so vklopljena');
     this.send('Obvestila so vklopljena', 'Ko dispečer objavi razpored ali ga spremeni, dobiš obvestilo.', 'preizkus');
     /* Dovoljenje je bilo dano s pritiskom (na iPhonu je to pogoj): takoj vpiši potisni žeton. */
-    try { if (typeof initWebPush === 'function') initWebPush(); } catch(e){}
+    try { if (typeof initWebPush === 'function') initWebPush(true); } catch(e){}   // izrecen pritisk: brez omejitve na 2 minuti
     scheduleRender();
   },
   async send(title, body, tag){
@@ -138,7 +169,8 @@ function pushStatusLine(){
   if (ios && !standalone) return 'Na iPhonu obvestila ob zaprti aplikaciji delujejo le, če je aplikacija dodana na domači zaslon: v Safariju pritisni Deli → Dodaj na domači zaslon in jo odpiraj od tam (iOS 16.4 ali novejši).';
   const st = NOTIF.pushState;
   if (st === 'nokey') return 'Potisna obvestila na iPhonu še niso vklopljena: v config.js manjka ključ Web Push (VAPID) – Firebase → Project settings → Cloud Messaging → Web Push certificates → Generate key pair → vrednost vpiši v webPush.vapidKey. Brez ključa obvestila pridejo le, ko je aplikacija odprta.';
-  if (st === 'ok') return 'Potisna obvestila so vklopljena: prispejo tudi ob zaprti aplikaciji in zaklenjenem zaslonu.';
+  if (st === 'ok') return 'Ta naprava je prijavljena za potisna obvestila (žeton je shranjen v bazi). Da strežnik res pošilja, pritisni »Preizkusi strežnik«.';
+  if (st === 'savefail') return 'Žeton za obvestila je nastal, a ga ni bilo mogoče shraniti v bazo (internet ali pravila Firestore). Brez shranjenega žetona strežnik ne more poslati obvestil ob zaprti aplikaciji. Preveri povezavo, objavi novo firestore.rules in pritisni »Vklopi obvestila«.';
   if (st === 'perm') return 'Dovoli obvestila s spodnjim gumbom – brez dovoljenja obvestila ob zaprti aplikaciji niso mogoča.';
   if (st === 'unsupported') return 'Ta brskalnik ne podpira potisnih obvestil ob zaprti aplikaciji. Na iPhonu uporabi dodatek na domačem zaslonu (iOS 16.4+).';
   if (st === 'error') return 'Potisnih obvestil ni bilo mogoče vklopiti. Poskusi znova; če ne uspe, preveri povezavo in osveži stran.';
@@ -147,11 +179,15 @@ function pushStatusLine(){
 function notificationCardHTML(){
   const p = NOTIF.permission(), on = NOTIF.enabled();
   const st = on ? '<span class="chip ok">vklopljena</span>' : p === 'denied' ? '<span class="chip bad">zavrnjena</span>' : p === 'unsupported' ? '<span class="chip">niso na voljo</span>' : '<span class="chip">izklopljena</span>';
-  return `<details class="card card-pad" style="margin-top:10px"><summary><b>Obvestila</b> ${st}</summary>
+  /* Težava ali rezultat preizkusa mora biti viden brez iskanja: kartica se odpre sama in v naslovu pokaže opozorilo. */
+  const warn = on && (['savefail', 'error'].includes(NOTIF.pushState) || ['bad', 'noreply', 'error'].includes(NOTIF.testState));
+  const open = warn || NOTIF.testState !== 'idle';
+  return `<details class="card card-pad" style="margin-top:10px"${open ? ' open' : ''}><summary><b>Obvestila</b> ${st}${warn ? ' <span class="chip bad">težava</span>' : ''}</summary>
     <div class="stack" style="gap:10px;margin-top:10px">
     <p class="hint" style="margin:0">Obvestilo dobiš, ko dispečer objavi razpored, ko so med dnevom razdeljeni novi odvozi in ob vsaki spremembi (ura, vozilo, posadka).</p>
     <p class="hint" style="margin:0">${esc(pushStatusLine())}</p>
-    <div class="row" style="gap:6px">${on ? '<button type="button" class="btn sm" data-act="notifTest">Preizkusi obvestilo</button><button type="button" class="btn sm ghost" data-act="notifOff">Izklopi</button>' : (p === 'denied' ? '<span class="hint">Dovoli obvestila v nastavitvah brskalnika za to stran, nato osveži.</span>' : '<button type="button" class="btn sm primary" data-act="notifOn">Vklopi obvestila</button>')}</div>
+    <div class="row" style="gap:6px">${on ? '<button type="button" class="btn sm" data-act="notifTest">Preizkusi obvestilo</button>' + (BACKEND === 'firebase' ? '<button type="button" class="btn sm" data-act="pushTest">Preizkusi strežnik</button>' : '') + (warn ? '<button type="button" class="btn sm primary" data-act="notifOn">Vklopi obvestila</button>' : '') + '<button type="button" class="btn sm ghost" data-act="notifOff">Izklopi</button>' : (p === 'denied' ? '<span class="hint">Dovoli obvestila v nastavitvah brskalnika za to stran, nato osveži.</span>' : '<button type="button" class="btn sm primary" data-act="notifOn">Vklopi obvestila</button>')}</div>
+    ${NOTIF.testMsg ? `<p class="hint" style="margin:0"><b>${NOTIF.testState === 'ok' ? 'Strežnik deluje.' : NOTIF.testState === 'wait' ? 'Preizkus …' : 'Težava:'}</b> ${esc(NOTIF.testMsg)}</p>` : ''}
     </div></details>`;
 }
 
@@ -394,6 +430,8 @@ function resumeSync(){
     try { if (ME && isCrew()){ crewWatch(); refreshCrewDocs(); } } catch(e){}
     // potisni žeton na iPhonu: ob vsaki vrnitvi preveri, ali je še veljaven (iOS ga lahko tiho zamenja)
     try { if (ME && isCrew() && typeof initWebPush === 'function') initWebPush(); } catch(e){}
+    // APK: preveri, ali je nativna plast medtem dobila nov FCM žeton (onNewToken), in ga vpiši v bazo
+    try { if (ME && isCrew() && typeof saveAndroidToken === 'function') saveAndroidToken(); } catch(e){}
   }, 250);
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resumeSync(); });
