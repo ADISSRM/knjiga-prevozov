@@ -18,7 +18,7 @@ cd "$(dirname "$0")"                       # koren repozitorija, ne glede na to,
 [ -f functions/index.js ] || { echo "NAPAKA: manjka functions/index.js." >&2; exit 1; }
 [ -f functions/push-lib.js ] || { echo "NAPAKA: manjka functions/push-lib.js." >&2; exit 1; }
 
-PROJECT=$(node -e "console.log(require('./.firebaserc').projects.default || '')" 2>/dev/null || true)
+PROJECT=$(node -e "try{process.stdout.write(JSON.parse(require('fs').readFileSync('./.firebaserc','utf8')).projects.default||'')}catch(e){}" 2>/dev/null || true)
 [ -n "$PROJECT" ] || { echo "NAPAKA: v .firebaserc ni nastavljen projects.default." >&2; exit 1; }
 
 echo "Projekt:  $PROJECT"
