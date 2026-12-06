@@ -572,7 +572,7 @@ Vgrajena so vsa naselja Občine Brežice, ustanove in del ulic v Brežicah. **Po
 **V paketu sta logotipa že vključena** (`logos/zd-brezice.png` in `logos/nmp.png`). Logotip ZD Brežice je bil dobljen kot zelo majhna in zamegljena slika, zato je v paketu **čista ponovna izdelava** (znak in napis iz iste slike, črkovno ponovno postavljen): **to ni uradna datoteka**. Za uradni videz ju zamenjaj z originalnima datotekama iz tajništva (korak spodaj).
 1. Preimenuj datoteki v `zd-brezice.png` in `nmp.png` (PNG, prosojno ozadje, višina vsaj 120 px).
 2. GitHub → mapa `logos` → **Add file → Upload files** → naloži obe datoteki → **Commit changes**.
-3. Logotipa se pokažeta v zgornji vrstici in na prijavi. Za preizkus ju lahko naložiš tudi v **Nastavitve → Logotipi** (velja samo za tisto napravo). Uporabi uradni datoteki iz tajništva.
+3. Logotipa se pokažeta levo v zgornji vrstici in na prijavi (v temni temi ima ZD svetlo besedilo; NMP stoji na belem krogu). Za zaslon se uporabljajo datoteke `logos/zd-ui.png`, `logos/zd-ui-temno.png` in `logos/nmp-ui.png` (izdelane iz izvirnih datotek, ostre tudi na zaslonih 3×); tisk uporablja datoteki iz koraka 1. Če v Nastavitve → Logotipi naložiš svoja, se v zgornji vrstici pokažeta na beli podlagi. Za preizkus ju lahko naložiš tudi v **Nastavitve → Logotipi** (velja samo za tisto napravo). Uporabi uradni datoteki iz tajništva.
 4. Ikona aplikacije na telefonu je splošen znak križa (ni uradni logotip); za lastno ikono zamenjaj datoteke v mapi `icons` (192×192, 512×512, maskable 512×512, 180×180 `apple-touch-icon.png`).
 
 ### 11.5 Poraba kvote

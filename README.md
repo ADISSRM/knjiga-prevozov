@@ -9,6 +9,15 @@ Interna PWA za iPhone in Android: dispečer (knjiga, pacienti in nalogi, razpore
 
 **Pred prvim pravim pacientom** potrebuješ odobritev vodstva in pooblaščenca za varstvo podatkov (glej NAVODILA.md, razdelek 0.2). Do takrat uporabljaj samo izmišljene podatke.
 
+## Spremembe (december 2026): nov videz po načrtu »Vmesnik Knjige prevozov«
+- **Samo videz, funkcije so enake.** Isti zasloni, gumbi, ukazi (`data-act`), podatki in pravila; spremenjeni so `src/00-head.html` (CSS), `src/10-body.html` (okvir strani), izris logotipov (`logoUI` v `src/50-views.js`) in oznaka gumba za temo.
+- **Zgornja vrstica namesto stranske:** levo logotipa NMP (krog 44 px) in ZD (148 × 42 px) neposredno na podlagi vrstice, nato navigacija v obliki tablet (aktivni zavihek v limeti), desno tema, račun in odjava. Na telefonu: logotipa zgoraj, spodaj navigacija z limetino pilulo.
+- **Barve iz logotipov:** limeta (izbira), temno siva (besedilo), modra (glavna dejanja, »na poti«), rdeča (samo opozorila); nič oranžnega. Svetla in temna tema imata enake odnose barv.
+- **Pisava Figtree** (SIL OFL) je v mapi `fonts/` (CSP dovoli samo pisave s te strani); številke so tabelarne.
+- **Prijava** po načrtu (napis levo, kartica desno, gumb za temo). Na telefonu sta zdaj vidna tudi **tema in odjava** (prej sta bila le v skriti stranski vrstici).
+- Nove datoteke: `fonts/Figtree.woff2`, `fonts/OFL.txt`, `logos/zd-ui.png`, `logos/zd-ui-temno.png`, `logos/nmp-ui.png`. `build-site.sh` jih kopira v `dist-site/`.
+- `apple-mobile-web-app-status-bar-style` je zdaj `default` (svetla vrstica s temnim besedilom nad svetlo zgornjo vrstico).
+
 ## Spremembe (december 2026, po v2_14): zanesljiva potisna obvestila
 - **Več naprav na račun:** žeton vsake naprave se shrani posebej (`users/{uid}.webTokens`); prijava na drugem telefonu ne prepiše žetona iPhona. Staro polje `webToken` ostane za združljivost, ob starejših pravilih se zapiše vsaj to.
 - **Poštena vrstica stanja:** »Obvestila vklopljena« se prikaže šele, ko je žeton res shranjen v bazo; sicer kartica pove, da shranjevanje ni uspelo.

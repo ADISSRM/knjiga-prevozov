@@ -1,45 +1,49 @@
 
-/* Layout concept: control room. A floating left rail (Knjiga, Dispečer, Posebnosti, Nastavitve) beside one wide work surface; a bottom tab bar on phones.
-   Colour: cool blue-grey paper, navy ink, one signal orange for primary actions and "danes"; green/amber/red are reserved for state.
-   Type: Bricolage Grotesque for headings and date numerals, IBM Plex Sans for the interface, IBM Plex Mono for times, kilometres and ride numbers. */
+/* Videz po načrtu »Vmesnik Knjige prevozov«. Barve so iz logotipov: limeta (krog ZD), temno siva (besedilo), modra (zvezda NMP), rdeča (obroč NMP).
+   Limeta = izbira (aktivni zavihek, filter, vozilo 1). Modra = glavna dejanja, povezave in »na poti«. Rdeča = samo opozorila. Nič oranžnega.
+   Pisava: Figtree (SIL OFL, mapa fonts/) za naslove, besedilo in številke; številke so tabelarne, da se stolpci poravnajo. */
+@font-face{font-family:'Figtree';font-style:normal;font-weight:300 900;font-display:swap;src:url(fonts/Figtree.woff2) format('woff2')}
 :root{
-  --bg:#ECEFF4; --surface:#FFFFFF; --surface-2:#F4F6FA; --surface-3:#E7EBF2;
-  --ink:#0D1A2C; --ink-2:#47566E; --ink-3:#74839B; --line:#D6DCE7; --line-2:#C5CDDB;
-  --accent:#DD5207; --accent-ink:#FFFFFF; --accent-soft:#FCE6D9; --accent-line:#F1B896;
-  --ok:#17794F; --ok-soft:#DCF2E7; --warn:#8A5B00; --warn-soft:#FFEFC2; --bad:#B7222A; --bad-soft:#FADFE0;
-  --info:#2250B8; --info-soft:#E0E9FC;
-  --m-sede:#2250B8; --m-leze:#7B3BBF; --m-utila:#0A7581;
-  --rail:#0D1A2C; --rail-ink:#DCE4F2; --rail-dim:#8C9BB5; --rail-line:#22324B;
+  --bg:#F4F6EF; --chrome:#FFFFFF; --surface:#FFFFFF; --surface-2:#F8FAF3; --surface-3:#EDF1E3; --hover:#F1F4EA;
+  --ink:#222222; --ink-2:#5B6155; --ink-3:#656C5E; --line:#E0E5D6; --line-2:#C9D0BC;
+  --lime:#ACD834; --lime-soft:#EAF4C8; --lime-ink:#4B6A00;
+  --accent:#173A9C; --accent-ink:#FFFFFF; --accent-soft:#E6ECFA; --accent-line:#B7C6EC; --focus:#173A9C;
+  --ok:#4B6A00; --ok-soft:#EAF4C8; --warn:#5E5400; --warn-soft:#F4F0D3; --bad:#C81E1E; --bad-soft:#FDE8E8; --red:#E32B2B; --red-solid:#C81E1E;
+  --info:#173A9C; --info-soft:#E6ECFA;
+  --m-sede:#5B6155; --m-leze:#173A9C; --m-utila:#4B6A00;
+  --rail:#222222; --rail-ink:#F4F6EF; --rail-dim:#B9C0AD; --rail-line:#3A4033;
   --pc0:#2F5FD0; --pc1:#7C4DC4; --pc2:#0E8A84; --pc3:#CC3F78; --pc4:#5F8A12; --pc5:#1B83B8; --pc6:#A8582F; --pc7:#8E3B9E;
-  --font-display:'Bricolage Grotesque','Segoe UI',system-ui,sans-serif;
-  --font-body:'IBM Plex Sans','Segoe UI',system-ui,-apple-system,sans-serif;
-  --font-mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  --shadow:0 1px 2px rgba(13,26,44,.06),0 6px 20px rgba(13,26,44,.06);
+  --font-display:'Figtree','Segoe UI',system-ui,-apple-system,sans-serif;
+  --font-body:'Figtree','Segoe UI',system-ui,-apple-system,sans-serif;
+  --font-mono:'Figtree','Segoe UI',system-ui,-apple-system,sans-serif;
+  --shadow:0 1px 2px rgba(34,34,34,.05);
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
-    --bg:#0A111E; --surface:#111B2D; --surface-2:#16223A; --surface-3:#1D2B47;
-    --ink:#E8EDF6; --ink-2:#A3B1C9; --ink-3:#7585A1; --line:#25344F; --line-2:#33456A;
-    --accent:#FF8240; --accent-ink:#1A0D03; --accent-soft:#3A2314; --accent-line:#7A4524;
-    --ok:#4CC790; --ok-soft:#12352A; --warn:#F0BE56; --warn-soft:#3A2D0E; --bad:#FF7F86; --bad-soft:#3E1A1E;
-    --info:#7FA4FF; --info-soft:#17284F;
-    --m-sede:#7FA4FF; --m-leze:#C09BFF; --m-utila:#52D0DB;
-    --rail:#070C16; --rail-ink:#DCE4F2; --rail-dim:#7585A1; --rail-line:#1B2740;
+    --bg:#0E120C; --chrome:#131810; --surface:#171C14; --surface-2:#1C2318; --surface-3:#232B1E; --hover:#1C2318;
+    --ink:#ECF0E6; --ink-2:#A4AD99; --ink-3:#8C9581; --line:#262E21; --line-2:#3A4533;
+    --lime:#ACD834; --lime-soft:#2F3A19; --lime-ink:#C9E26B;
+    --accent:#3F63D9; --accent-ink:#FFFFFF; --accent-soft:#1B2547; --accent-line:#34478F; --focus:#8FAAFF;
+    --ok:#C9E26B; --ok-soft:#2F3A19; --warn:#E3D679; --warn-soft:#34300F; --bad:#FF8C84; --bad-soft:#3A1A1A; --red:#E32B2B; --red-solid:#C81E1E;
+    --info:#8FAAFF; --info-soft:#1B2547;
+    --m-sede:#A4AD99; --m-leze:#8FAAFF; --m-utila:#C9E26B;
+    --rail:#ECF0E6; --rail-ink:#171C14; --rail-dim:#4B5143; --rail-line:#C9D0BC;
     --pc0:#7FA4FF; --pc1:#B79CFF; --pc2:#4FD0C8; --pc3:#FF8DB3; --pc4:#A5CF4F; --pc5:#5DBDF0; --pc6:#E69A6E; --pc7:#D693E6;
-    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+    --shadow:none;
     color-scheme:dark;
   }
 }
 :root[data-theme="dark"]{
-  --bg:#0A111E; --surface:#111B2D; --surface-2:#16223A; --surface-3:#1D2B47;
-  --ink:#E8EDF6; --ink-2:#A3B1C9; --ink-3:#7585A1; --line:#25344F; --line-2:#33456A;
-  --accent:#FF8240; --accent-ink:#1A0D03; --accent-soft:#3A2314; --accent-line:#7A4524;
-  --ok:#4CC790; --ok-soft:#12352A; --warn:#F0BE56; --warn-soft:#3A2D0E; --bad:#FF7F86; --bad-soft:#3E1A1E;
-  --info:#7FA4FF; --info-soft:#17284F;
-  --m-sede:#7FA4FF; --m-leze:#C09BFF; --m-utila:#52D0DB;
-  --rail:#070C16; --rail-ink:#DCE4F2; --rail-dim:#7585A1; --rail-line:#1B2740;
+  --bg:#0E120C; --chrome:#131810; --surface:#171C14; --surface-2:#1C2318; --surface-3:#232B1E; --hover:#1C2318;
+  --ink:#ECF0E6; --ink-2:#A4AD99; --ink-3:#8C9581; --line:#262E21; --line-2:#3A4533;
+  --lime:#ACD834; --lime-soft:#2F3A19; --lime-ink:#C9E26B;
+  --accent:#3F63D9; --accent-ink:#FFFFFF; --accent-soft:#1B2547; --accent-line:#34478F; --focus:#8FAAFF;
+  --ok:#C9E26B; --ok-soft:#2F3A19; --warn:#E3D679; --warn-soft:#34300F; --bad:#FF8C84; --bad-soft:#3A1A1A; --red:#E32B2B; --red-solid:#C81E1E;
+  --info:#8FAAFF; --info-soft:#1B2547;
+  --m-sede:#A4AD99; --m-leze:#8FAAFF; --m-utila:#C9E26B;
+  --rail:#ECF0E6; --rail-ink:#171C14; --rail-dim:#4B5143; --rail-line:#C9D0BC;
   --pc0:#7FA4FF; --pc1:#B79CFF; --pc2:#4FD0C8; --pc3:#FF8DB3; --pc4:#A5CF4F; --pc5:#5DBDF0; --pc6:#E69A6E; --pc7:#D693E6;
-  --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+  --shadow:none;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -54,35 +58,40 @@ a{color:var(--info)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
 
-/* ---------- Shell ---------- */
-.shell{display:grid;grid-template-columns:236px minmax(0,1fr);gap:20px;align-items:start;
-  padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-width:1640px;margin:0 auto}
-.rail{position:sticky;top:16px;background:var(--rail);color:var(--rail-ink);border-radius:18px;padding:18px 14px;display:flex;flex-direction:column;gap:18px;min-height:calc(100dvh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}
-.brand{display:flex;gap:11px;align-items:center;padding:2px 6px}
-.brand-mark{width:38px;height:38px;border-radius:11px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font:800 15px var(--font-display);letter-spacing:-.02em;flex:none}
-.brand b{display:block;font:700 15px/1.15 var(--font-display)}
-.brand span{display:block;font-size:11.5px;color:var(--rail-dim);margin-top:2px}
-.nav{display:flex;flex-direction:column;gap:3px}
-.nav button{display:flex;align-items:center;gap:11px;border:0;background:transparent;color:var(--rail-dim);padding:10px 12px;border-radius:10px;text-align:left;font-weight:500}
-.nav button svg{width:19px;height:19px;flex:none}
-.nav button:hover{background:var(--rail-line);color:var(--rail-ink)}
-.nav button[aria-current="page"]{background:var(--rail-line);color:#fff}
-.nav button[aria-current="page"] svg{color:var(--accent)}
-.nav .count{margin-left:auto;font:500 11px var(--font-mono);background:var(--accent);color:var(--accent-ink);border-radius:99px;padding:1px 7px}
-.rail-foot{margin-top:auto;display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--rail-line);padding-top:14px}
-.userbox{display:flex;align-items:center;gap:10px;padding:0 6px}
-.avatar{width:32px;height:32px;border-radius:50%;background:var(--rail-line);display:grid;place-items:center;font:600 12px var(--font-body);color:var(--rail-ink);flex:none}
-.userbox div{min-width:0;line-height:1.25} .userbox b{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .userbox span{font-size:11.5px;color:var(--rail-dim)}
-.rail-btns{display:flex;gap:6px}
-.rail-btns button{flex:1;border:1px solid var(--rail-line);background:transparent;color:var(--rail-ink);border-radius:9px;padding:7px 8px;font-size:12.5px}
-.rail-btns button:hover{background:var(--rail-line)}
-.work{min-width:0;display:flex;flex-direction:column;gap:18px}
-.top{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap}
-.top h1{font-size:clamp(24px,3.2vw,34px);font-weight:800;line-height:1.05}
-.top .sub{color:var(--ink-2);margin-top:4px}
+/* ---------- Shell: zgornja vrstica (logotipa, navigacija, račun) in ena široka delovna površina ---------- */
+.topbar{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:24px;min-height:68px;box-sizing:border-box;
+  padding:10px max(32px,env(safe-area-inset-right,0px)) 10px max(32px,env(safe-area-inset-left,0px));background:var(--chrome);border-bottom:1px solid var(--line)}
+.brandlogos{display:flex;align-items:center;gap:14px;flex:none;min-width:0}
+.vsep{display:block;width:1px;height:28px;background:var(--line-2);flex:none}
+.nav{display:flex;align-items:center;gap:4px;flex:1 1 auto;min-width:0;flex-wrap:wrap}
+.nav button{position:relative;display:flex;align-items:center;gap:8px;height:44px;padding:0 14px;border:0;border-radius:999px;background:transparent;color:var(--ink-2);font-weight:600;font-size:15px;white-space:nowrap}
+.nav button svg{width:20px;height:20px;flex:none}
+.nav button:hover{background:var(--hover);color:var(--ink)}
+.nav button[aria-current="page"]{background:var(--lime-soft);color:var(--ink);font-weight:700}
+.nav button[aria-current="page"] svg{color:var(--lime-ink)}
+.nav .count{min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:var(--red-solid);color:#fff;font:700 11.5px/20px var(--font-body);text-align:center}
+.topright{display:flex;align-items:center;gap:10px;margin-left:auto;flex:none}
+.round-btn{display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);flex:none}
+.round-btn:hover{background:var(--hover);border-color:var(--line-2)}
+.round-btn svg{width:20px;height:20px}
+.themebtn .i-sun{display:none}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .themebtn .i-sun{display:block}:root:not([data-theme="light"]) .themebtn .i-moon{display:none}}
+:root[data-theme="dark"] .themebtn .i-sun{display:block}
+:root[data-theme="dark"] .themebtn .i-moon{display:none}
+.userbox{display:flex;align-items:center;gap:10px;height:44px;padding:0 16px 0 4px;border:1px solid var(--line);border-radius:999px;background:var(--surface);min-width:0}
+.avatar{width:36px;height:36px;border-radius:50%;background:var(--lime);color:#222222;display:grid;place-items:center;font:800 13px var(--font-body);flex:none}
+.uinfo{min-width:0;display:flex;flex-direction:column;line-height:1.2}
+.uinfo b{font-size:14px;font-weight:700;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.uinfo span{font-size:11.5px;color:var(--ink-2);max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shell{box-sizing:border-box;max-width:1464px;margin:0 auto;padding:28px max(32px,env(safe-area-inset-right,0px)) 48px max(32px,env(safe-area-inset-left,0px))}
+.work{min-width:0;display:flex;flex-direction:column;gap:22px}
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:14px 24px;flex-wrap:wrap}
+.top h1{font-size:clamp(26px,3.2vw,36px);font-weight:700;line-height:1.1;letter-spacing:-.02em}
+.top h1::first-letter{text-transform:uppercase}
+.top .sub{color:var(--ink-2);margin-top:6px;font-size:15px}
 .top-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.savepill{font:500 12px var(--font-mono);color:var(--ink-3);display:flex;align-items:center;gap:6px}
-.savepill i{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block}
+.savepill{font:600 12.5px var(--font-body);color:var(--ink-2);display:flex;align-items:center;gap:7px}
+.savepill i{width:8px;height:8px;border-radius:50%;background:var(--lime);display:inline-block}
 .savepill.busy i{background:var(--warn)}
 .tabbar{display:none}
 
@@ -134,20 +143,29 @@ textarea{resize:vertical;min-height:70px}
 .hint{font-size:12px;color:var(--ink-3)}
 .empty-state{border:1.5px dashed var(--line-2);border-radius:14px;padding:26px;text-align:center;color:var(--ink-2)}
 
-/* ---------- Auth ---------- */
-.auth{min-height:100dvh;display:flex;flex-direction:column;background:var(--bg)}
-.auth-cols{flex:1;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);min-height:0}
-.auth-art{background:var(--rail);color:var(--rail-ink);padding:clamp(28px,5vw,64px);padding-left:max(clamp(28px,5vw,64px),env(safe-area-inset-left,0px));display:flex;flex-direction:column;justify-content:space-between;gap:30px;position:relative;overflow:hidden}
-.auth-art h1{font-size:clamp(34px,5vw,60px);font-weight:800;line-height:.98;max-width:11ch}
-.auth-art p{color:var(--rail-dim);max-width:44ch;margin:14px 0 0}
-.auth-art svg.route{position:absolute;right:clamp(16px,4vw,48px);top:clamp(110px,18vh,190px);width:min(520px,86%);opacity:.95;pointer-events:none}
-.auth-art .brand{padding:0}
-.auth-form{display:flex;align-items:center;justify-content:center;padding:28px;padding-right:max(28px,env(safe-area-inset-right,0px))}
-.auth-card{width:min(400px,100%);display:flex;flex-direction:column;gap:14px}
-.auth-card h2{font-size:26px;font-weight:800}
-.auth-card form{display:flex;flex-direction:column;gap:12px}
+/* ---------- Prijava: lahka podlaga z velikimi krogi, napis levo, kartica desno ---------- */
+.auth{position:relative;isolation:isolate;overflow:hidden;min-height:100dvh;display:flex;flex-direction:column;background:var(--bg)}
+.auth::before,.auth::after,.auth-cols::after{content:"";position:absolute;border-radius:50%;pointer-events:none;z-index:-1}
+.auth::before{width:660px;height:660px;left:-220px;bottom:-310px;background:color-mix(in srgb,var(--lime) 17%,var(--bg))}
+.auth::after{width:440px;height:440px;right:-120px;top:-220px;background:color-mix(in srgb,var(--accent) 10%,var(--bg))}
+.auth-cols::after{width:210px;height:210px;right:11%;bottom:-120px;border:2px solid var(--line)}
+.auth-top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px max(44px,env(safe-area-inset-right,0px)) 0 max(44px,env(safe-area-inset-left,0px))}
+.auth-cols{position:relative;flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,436px);align-items:center;gap:clamp(24px,6vw,96px);
+  padding:24px max(clamp(24px,9vw,128px),env(safe-area-inset-right,0px)) 56px max(clamp(24px,9vw,128px),env(safe-area-inset-left,0px))}
+.auth-art{display:flex;flex-direction:column;align-items:flex-start;gap:22px;padding:0}
+.authpill{display:inline-flex;align-items:center;gap:9px;height:34px;padding:0 14px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:14px;font-weight:600}
+.authpill i{width:10px;height:10px;border-radius:50%;background:var(--lime);flex:none}
+.auth-art h1{font-size:clamp(36px,5vw,60px);font-weight:800;line-height:1.05;letter-spacing:-.03em;max-width:560px}
+.auth-form{display:flex;justify-content:flex-end;padding:0}
+.auth-card{width:100%;box-sizing:border-box;background:var(--surface);border:1px solid var(--line);border-radius:28px;padding:32px;box-shadow:0 12px 40px rgba(34,34,34,.08);display:flex;flex-direction:column;gap:14px}
+.auth-card h2{font-size:28px;font-weight:700;letter-spacing:-.01em}
+.auth-card form{display:flex;flex-direction:column;gap:14px}
+.auth-card form>.btn.primary{min-height:52px;font-size:16px}
+.auth-card form>.btn.primary::after{content:"";width:18px;height:18px;background:currentColor;flex:none;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E") center/contain no-repeat}
 .auth-err{color:var(--bad);font-size:13px;min-height:18px}
-.legalnote{font-size:12px;color:var(--ink-3);line-height:1.45}
+.legalnote{font-size:12.5px;color:var(--ink-2);line-height:1.45}
 
 /* ---------- Month book ---------- */
 .monthbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -434,24 +452,12 @@ td.nums{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 .sysbar{position:fixed;left:0;right:0;bottom:0;z-index:60;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;padding:9px 14px;font:600 12.5px var(--font-display);color:#0D1A2C;background:#FFE9A8;border-top:1px solid rgba(13,26,44,.18);box-shadow:0 -2px 14px rgba(13,26,44,.14)}
 .sysbar.off{background:#DCE4F2}
 .sysbar button{font:600 12.5px var(--font-display);padding:6px 13px;border-radius:8px;border:1px solid #0D1A2C;background:#0D1A2C;color:#fff;cursor:pointer}
-@media (max-width:820px){.sysbar{bottom:calc(60px + env(safe-area-inset-bottom,0px))}}
 
 /* ---------- Responsive ---------- */
 @media (max-width:1100px){
   .dispatch,.two{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:820px){
-  .shell{grid-template-columns:minmax(0,1fr);gap:14px;padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
-  .rail{display:none}
-  .tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--rail);padding:6px max(8px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px));gap:2px}
-  .tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;border:0;background:transparent;color:var(--rail-dim);font-size:11px;padding:6px 2px;border-radius:10px;min-width:0}
-  .tabbar button svg{width:21px;height:21px}
-  .tabbar button[aria-current="page"]{color:#fff;background:var(--rail-line)}
-  .tabbar button[aria-current="page"] svg{color:var(--accent)}
-  .auth-cols{grid-template-columns:minmax(0,1fr)}
-  .auth-art{min-height:230px;padding-block:24px}
-  .auth-art h1{max-width:none;font-size:34px}
-  .auth-art svg.route{opacity:.3;top:70px}
   .toolbar input[type=search]{width:100%}
   .boxes{grid-template-columns:minmax(0,1fr)}
   .days{grid-template-columns:minmax(0,1fr)}
@@ -509,41 +515,27 @@ td.nums{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 li.w-bend::marker{color:var(--accent)} li.w-bad::marker{color:var(--bad)}
 .dotbadge{position:absolute;top:5px;right:calc(50% - 16px);width:8px;height:8px;border-radius:50%;background:var(--accent)}
 
-/* ---------- V2: logotipi ----------
-   Oba logotipa sta visoka natanko toliko kot njun krog (ZD: 1402x414, NMP: 784x784), zato je
-   enaka višina = enak premer kroga = optično uravnotežen par. Pas z logotipoma je VEDNO svetel,
-   tudi v temni temi: besedilo ZD Brežice je temno in bi bilo na temni podlagi neberljivo. */
-.logobar{display:flex;align-items:center;justify-content:center;gap:18px;background:#fff;border:0;border-radius:0;padding:0;min-height:auto;max-width:100%;flex-wrap:nowrap;color:#0D1A2C}
-.logobar i{width:1px;height:34px;flex:none;background:rgba(13,26,44,.16);opacity:1}
+/* ---------- Logotipa ----------
+   Logotipa nista trak ali ploščica na vmesniku: stojita neposredno na podlagi zgornje vrstice, skupaj z navigacijo.
+   Oba znaka sta okrogla; NMP je 40 px (v beli podlagi 44 px), ZD 148 × 42 px, razmik 14 px. Datoteki sta ostri na zaslonih 3×.
+   V temni temi ima ZD svetlo besedilo (datoteka *-temno); NMP stoji na belem krogu, ker je modra na temnem premalo vidna. */
 .logoitem{display:inline-flex;align-items:center;min-width:0}
 .logoitem img{display:block;width:auto;height:auto;max-width:100%;object-fit:contain}
-.logoitem .lf{font:600 12px var(--font-display);color:#0D1A2C;letter-spacing:-.01em}
-.logoprev{min-height:70px;background:#fff;border:1px solid var(--line);border-radius:12px;display:grid;place-items:center;padding:10px}
+.logoitem .lf{font:700 13px var(--font-display);color:var(--ink);letter-spacing:-.01em}
+.logoitem .zd-d{display:none}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .logoitem .zd-l{display:none}:root:not([data-theme="light"]) .logoitem .zd-d{display:block}}
+:root[data-theme="dark"] .logoitem .zd-l{display:none}
+:root[data-theme="dark"] .logoitem .zd-d{display:block}
+.nmpmark{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#fff;flex:none;overflow:hidden;padding:0}
+.nmpmark .logoitem{display:grid;place-items:center;width:100%;height:100%}
+.nmpmark img{width:40px;height:40px}
+.zdmark{display:flex;align-items:center;min-width:0}
+.zdmark img{width:148px;height:42px}
+.logoitem.custom img{max-height:42px;width:auto}
+.zdmark .logoitem.custom,.nmpmark .logoitem.custom{background:#fff;border-radius:10px;padding:2px 6px}
+.nmpmark .logoitem.custom{border-radius:50%;padding:0}
+.logoprev{min-height:70px;background:#fff;border:1px solid var(--line);border-radius:16px;display:grid;place-items:center;padding:10px}
 .logoprev img{max-height:60px;max-width:100%}
-/* Prijava: svetel pas čez vrh zaslona, kot glava dopisa. Pas je prvo, kar se pokaže. */
-.authband{flex:none;padding:14px clamp(14px,3vw,26px);border-bottom:1px solid rgba(13,26,44,.1)}
-.authband .logoitem[data-logo="zd"] img{width:168px}
-.authband .logoitem[data-logo="nmp"] img{width:50px}
-/* Stranska vrstica: ZD čez širino pasu, znak NMP ob imenu aplikacije (kjer je stal »KP«). */
-.railband{align-self:stretch;background:#fff;border-radius:12px;padding:12px 14px;justify-content:center}
-.railband .logoitem[data-logo="zd"] img{width:100%;max-width:190px}
-.nmpmark{background:transparent;padding:0;width:42px;height:42px;flex:none;border-radius:50%;overflow:hidden}
-.nmpmark .logoitem{width:100%;height:100%;justify-content:center}
-.nmpmark .logoitem img{width:100%;height:100%;object-fit:cover;border-radius:50%}
-.rail .brand .nmpmark,.auth-art .brand .nmpmark{box-shadow:0 0 0 1px rgba(255,255,255,.28)}
-.auth-art .brand .nmpmark{width:46px;height:46px}
-/* Telefon: vsaka stran (tudi dispečerjeva) se začne s tankim pasom: ZD levo, NMP desno. */
-.workband{display:none}
-.workband .logoitem[data-logo="zd"] img{width:128px}
-.workband .logoitem[data-logo="nmp"] img{width:34px}
-@media (max-width:820px){
-  .authband{padding:10px 14px;gap:14px}
-  .authband .logoitem[data-logo="zd"] img{width:124px}
-  .authband .logoitem[data-logo="nmp"] img{width:36px}
-  .authband i{height:26px}
-  .workband{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#fff;border:1px solid rgba(13,26,44,.08);border-radius:12px;padding:8px 10px}
-  .workband i{display:none}
-}
 
 /* ---------- V2: predogled (modal) ---------- */
 #modal{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:16px}
@@ -564,9 +556,6 @@ li.w-bend::marker{color:var(--accent)} li.w-bad::marker{color:var(--bad)}
 .mini input{text-transform:none;letter-spacing:0;font-weight:400}
 
 /* ---------- V2: aplikacija posadke ---------- */
-.crewmode .rail,.crewmode .tabbar{display:none!important}
-.crewmode .shell{grid-template-columns:minmax(0,1fr);max-width:720px;padding-bottom:calc(32px + env(safe-area-inset-bottom,0px))}
-.crewmode .top h1{font-size:26px}
 .rcard{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--pcx,var(--line-2));border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow)}
 .rcard.st-card-zakljucena,.rcard.st-card-na_cilju{opacity:.72}
 .rcard.st-card-ni_doma,.rcard.st-card-odklonjena{border-color:var(--bad)}
@@ -588,8 +577,6 @@ a.btn{text-decoration:none}
 
 @media (max-width:1100px){ .plist{grid-template-columns:minmax(0,1fr)} .plist.has-sel>.stack:first-child{display:none} }
 @media (max-width:820px){
-  .tabbar button{font-size:10px;padding:6px 0;position:relative}
-  .tabbar button svg{width:20px;height:20px}
   .liverow{grid-template-columns:auto minmax(0,1fr)} .lr-side{grid-column:2;align-items:flex-start}
   .rc-addr{grid-template-columns:1fr}
 }
@@ -793,3 +780,181 @@ form[data-form="diaAdd"] select[name="t"]{min-width:130px}
   .menupop{min-width:min(250px,86vw)}
 }
 @media print{#printArea td.num,#printArea th.num{text-align:right}}
+
+
+/* ---------- V4: nov videz (načrt »Vmesnik Knjige prevozov«) ----------
+   Samo videz: isti elementi, isti ukazi in podatki. Zaobljene oblike (tablete in krogi kot v logotipih), limeta za izbiro,
+   modra za glavna dejanja, rdeča samo za opozorila. Svetla in temna tema imata enake odnose barv. */
+body{font-size:15px;line-height:1.5;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4{font-variant-numeric:normal}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:8px}
+a{color:var(--info);text-underline-offset:2px}
+
+/* gumbi: tablete; glavni = modra */
+.btn{min-height:40px;padding:0 18px;border-radius:999px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink);font-weight:600;font-size:14.5px}
+.btn:hover{background:var(--hover);border-color:var(--line-2)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+.btn.primary:hover{background:color-mix(in srgb,var(--accent) 84%,#000);border-color:transparent;filter:none}
+.btn.sm,.btn.small{min-height:32px;padding:0 13px;font-size:13px;border-radius:999px}
+.btn.danger{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 42%,var(--line))}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.ghost:hover{background:var(--hover)}
+.btn.big{min-height:54px;border-radius:999px}
+.icon-btn{border-radius:50%}
+.icon-btn:hover{background:var(--hover)}
+
+/* polja */
+input[type=text],input[type=search],input[type=time],input[type=tel],input[type=password],input[type=number],input[type=date],input:not([type]),select,textarea{
+  border-radius:12px;background:var(--surface);border-color:var(--line-2)}
+input:hover,select:hover,textarea:hover{border-color:var(--ink-3)}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+input[type=checkbox]{accent-color:var(--accent)}
+.field>label,.lbl{font-size:13px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink)}
+.field>label{color:var(--ink)}
+
+/* izbira = limeta */
+.seg{background:var(--surface-3);border-radius:999px;padding:3px}
+.seg button{border-radius:999px;padding:6px 12px;font-weight:600;color:var(--ink-2)}
+.seg button[aria-pressed="true"]{background:var(--lime-soft);color:var(--ink);box-shadow:none;font-weight:700}
+.seg button[aria-pressed="true"][data-mode]{color:var(--ink)}
+.chip.toggle{border-color:var(--line-2);font-weight:600;color:var(--ink-2)}
+.chip.toggle:hover{background:var(--hover)}
+.chip.toggle[aria-pressed="true"]{background:var(--lime-soft);color:var(--ink);border-color:transparent;font-weight:700}
+.chip{font-weight:600}
+.chip.accent{background:var(--lime-soft);color:var(--lime-ink);border-color:transparent}
+.chip.mono{font-family:var(--font-body)}
+/* stanja prevoza: pika + barva (barva nikoli sama: vedno tudi besedilo) */
+.chip[class*="st-"]::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+.chip.st-na_poti,.chip.st-na_kraju,.chip.st-v_vozilu{background:var(--info-soft);color:var(--info);border-color:transparent}
+.chip.st-zakljucena,.chip.st-na_cilju{background:var(--lime-soft);color:var(--lime-ink)}
+.chip.st-ni_doma,.chip.st-odklonjena,.chip.st-preklicana{background:var(--surface);color:var(--bad);border:1px solid var(--bad)}
+
+/* kartice, napisi, okvirji */
+.card{border-radius:20px;box-shadow:var(--shadow)}
+.card-pad{padding:18px}
+.card h3{font-size:18px;font-weight:700;letter-spacing:-.01em}
+.banner{border-radius:16px;padding:12px 16px}
+.empty-state{border-radius:20px}
+.stat{border-radius:18px;padding:14px 18px;background:var(--surface)}
+.stat b{font:700 26px/1.15 var(--font-body)}
+.stat span{font-size:13px;color:var(--ink-2)}
+.sumline b{font-weight:700}
+
+/* knjiga meseca */
+.monthbar h2{font-size:26px;font-weight:700;letter-spacing:-.02em}
+.day{border-radius:20px}
+.day.today{border-color:var(--lime);box-shadow:0 0 0 3px var(--lime-soft)}
+.today .dnum{color:var(--lime-ink)}
+.dnum{font:700 34px/1 var(--font-display);letter-spacing:-.03em}
+.dname{font-weight:700}
+.dcount{font:600 12.5px var(--font-body)}
+.day-head:hover{background:var(--hover)}
+.day.wk .day-head{background:var(--surface-2)}
+
+/* vrstice prevozov (Dan) */
+.box{border-radius:16px;background:var(--surface)}
+.box.open{box-shadow:0 6px 24px rgba(34,34,34,.08)}
+.rrow{border-radius:16px;min-height:56px}
+.rrow:hover{background:var(--hover)}
+.rrow:focus-visible{outline-color:var(--focus)}
+.rrow .nr{background:var(--surface-3);color:var(--ink-2);border-radius:999px;min-width:30px;height:26px}
+.nr{font:700 13px var(--font-body);border-radius:999px}
+.rtm{font:700 16px var(--font-body);color:var(--ink)}
+.rname{font-weight:700;font-size:15px}
+.rroute{font-size:13px}
+.rtag{font-weight:600;border-radius:999px;padding:2px 9px}
+.rtag.m-leze{color:var(--m-leze)} .rtag.m-utila{color:var(--m-utila)}
+.kmchip{font:600 13px var(--font-body);color:var(--ink-2)}
+.kmchip.ex{color:var(--lime-ink)}
+.assign{font:600 12px var(--font-body);color:var(--info);background:var(--info-soft);border-radius:999px;padding:3px 10px}
+.assign.late{color:var(--bad);background:var(--bad-soft)}
+.rcheck{color:var(--lime-ink)}
+.editor{border-radius:0 0 16px 16px}
+.box.done{border-color:var(--line)}
+.box.cancelled,.box.cancelled[class*="nt-"]{background:var(--bad-soft)}
+.srcbadge{border-radius:999px}
+.field.stayrow{border-radius:14px}
+.kmwarn{border-radius:12px}
+.eta{font:600 12px var(--font-body)}
+.menupop{border-radius:16px}
+
+/* seznami: posadke, živo stanje, pacienti */
+.liverow{border-left-width:4px}
+.prow{border-radius:16px}
+.prow[aria-current="true"]{border-color:var(--lime);box-shadow:0 0 0 3px var(--lime-soft)}
+.pav{border-radius:50%}
+.pdetail{border-radius:20px}
+.ncard{border-radius:16px}
+.wl .bar{height:8px}
+.wl .bar i{background:var(--accent)}
+details.warnbox{border-radius:16px}
+
+/* okna in obvestila */
+.modal{border-radius:24px}
+.modal-head h3{font-size:20px;font-weight:700}
+.pvline:hover{background:var(--lime-soft)}
+#toast div{border-radius:999px}
+.sysbar{font:600 13px var(--font-body);color:var(--ink);background:var(--warn-soft);border-top:1px solid var(--line-2);box-shadow:0 -2px 14px rgba(34,34,34,.08)}
+.sysbar.off{background:var(--surface-3)}
+.sysbar button{font:700 13px var(--font-body);border-radius:999px;border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.imap-pin.base{background:#222222}
+.imap-pin.mixed{box-shadow:0 0 0 3px #222222,0 1px 5px rgba(0,0,0,.4)}
+.dotbadge{background:var(--red-solid)}
+
+/* srednji zasloni: navigacija ostane v eni vrstici (najprej račun brez imena, nato samo ikone, aktivni zavihek ima besedilo) */
+@media (min-width:821px){.nav{flex-wrap:nowrap}}
+@media (max-width:1400px){
+  .topbar{gap:16px}
+  .nav{gap:2px}
+  .nav button{padding:0 11px;font-size:14px;gap:6px}
+  .nav button svg{width:18px;height:18px}
+  .uinfo{display:none}
+  .userbox{padding:0 4px}
+}
+@media (max-width:1180px){
+  .nav button:not([aria-current="page"]) span:not(.count){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .nav button{padding:0 12px}
+  .nav button .count{position:absolute;top:2px;right:0;min-width:16px;height:16px;line-height:16px;font-size:10.5px;padding:0 4px}
+}
+
+/* telefon: zgornja vrstica z logotipoma, spodnja navigacija s pilulo limete */
+@media (max-width:820px){
+  .topbar{position:static;gap:12px;min-height:56px;padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px))}
+  .nav{display:none}
+  .brandlogos{gap:12px}
+  .vsep{height:24px}
+  .nmpmark{width:36px;height:36px}
+  .nmpmark img{width:32px;height:32px}
+  .zdmark img{width:119px;height:34px}
+  .topright{gap:8px}
+  .round-btn{width:40px;height:40px}
+  .round-btn svg{width:18px;height:18px}
+  .userbox{height:auto;padding:0;border:0;background:transparent}
+  .uinfo{display:none}
+  .avatar{width:40px;height:40px;font-size:14px}
+  .shell{padding:18px max(16px,env(safe-area-inset-right,0px)) calc(96px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+  .work{gap:16px}
+  .top h1{font-size:28px}
+  .tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--chrome);border-top:1px solid var(--line);
+    padding:8px max(4px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-left,0px));gap:0}
+  .tabbar button{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;border:0;background:transparent;color:var(--ink-2);font:600 11px var(--font-body);padding:0}
+  .tabbar button svg{box-sizing:content-box;width:22px;height:22px;padding:5px 12px;border-radius:999px}
+  .tabbar button[aria-current="page"]{color:var(--ink);font-weight:800}
+  .tabbar button[aria-current="page"] svg{background:var(--lime-soft);color:var(--lime-ink)}
+  .dotbadge{top:2px;right:calc(50% - 20px)}
+  .sysbar{bottom:calc(72px + env(safe-area-inset-bottom,0px))}
+  .auth-top{padding:12px max(16px,env(safe-area-inset-right,0px)) 12px max(16px,env(safe-area-inset-left,0px));background:var(--chrome);border-bottom:1px solid var(--line)}
+  .auth::before{width:420px;height:420px;left:-150px;bottom:-150px}
+  .auth::after{width:300px;height:300px;right:-110px;top:-110px}
+  .auth-cols{grid-template-columns:minmax(0,1fr);align-content:start;align-items:start;gap:22px;padding:28px max(20px,env(safe-area-inset-right,0px)) 48px max(20px,env(safe-area-inset-left,0px))}
+  .auth-cols::after{display:none}
+  .auth-art{gap:14px}
+  .auth-art h1{font-size:34px;max-width:none}
+  .auth-form{justify-content:stretch}
+  .auth-card{border-radius:24px;padding:22px}
+}
+/* posadka (voznik/spremljevalec): zgornja vrstica z logotipoma in računom, brez navigacije */
+.crewmode .nav,.crewmode .tabbar{display:none!important}
+.crewmode .shell{max-width:720px;padding-bottom:calc(32px + env(safe-area-inset-bottom,0px))}
+.crewmode .top h1{font-size:26px}
+@media print{.topbar,.tabbar{display:none!important}}

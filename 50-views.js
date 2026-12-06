@@ -48,9 +48,21 @@ const TITLES = {
 };
 
 /* ---------- Logotipi: datoteka iz mape logos/, ali naložen v Nastavitve → Logotipi; sicer samo besedilo ---------- */
-const LOGOS = { zd:{ label:'ZD Brežice', file:'logos/zd-brezice.png' }, nmp:{ label:'NMP', file:'logos/nmp.png' } };
+/* Za zaslon sta pripravljeni pomanjšani različici (ostaneta ostri tudi na zaslonih z gostoto 2–3×),
+   polna ločljivost ostane za tisk in za zamenjavo v Nastavitve → Logotipi. */
+const LOGOS = { zd:{ label:'ZD Brežice', file:'logos/zd-band.png' }, nmp:{ label:'NMP', file:'logos/nmp-mark.png' } };
 const logoSrc = k => store.get('kp.logo.' + k) || LOGOS[k].file;   // če datoteke ni, se prikaže besedilo (glej poslušalec napake spodaj)
-const logoItem = k => { const src = logoSrc(k), l = LOGOS[k]; return `<span class="logoitem" data-logo="${k}">${src ? `<img src="${esc(src)}" alt="${esc(l.label)}" height="30">` : ''}<span class="lf" ${src ? 'hidden' : ''}>${esc(l.label)}</span></span>`; };
+const logoItem = k => { const src = logoSrc(k), l = LOGOS[k]; return `<span class="logoitem" data-logo="${k}">${src ? `<img src="${esc(src)}" alt="${esc(l.label)}">` : ''}<span class="lf" ${src ? 'hidden' : ''}>${esc(l.label)}</span></span>`; };
+/* Logotipa v zgornji vrstici in na prijavi (samo zaslon; tisk uporablja LOGOS zgoraj): izvirni datoteki v pravih razmerjih (ZD 148 × 42, NMP 40 px).
+   V temni temi ZD dobi svetlo besedilo (logos/zd-ui-temno.png); če sta logotipa zamenjana v Nastavitve → Logotipi, se prikažeta ta dva na beli podlagi. */
+const LOGOS_UI = { zd:'logos/zd-ui.png', zdDark:'logos/zd-ui-temno.png', nmp:'logos/nmp-ui.png' };
+const logoUI = k => {
+  if (store.get('kp.logo.' + k)) return logoItem(k).replace('class="logoitem"', 'class="logoitem custom"');
+  const alt = esc(LOGOS[k].label);
+  return k === 'zd'
+    ? `<span class="logoitem" data-logo="zd"><img class="zd-l" src="${LOGOS_UI.zd}" alt="Zdravstveni dom Brežice" width="148" height="42"><img class="zd-d" src="${LOGOS_UI.zdDark}" alt="" width="148" height="42" aria-hidden="true"><span class="lf" hidden>${alt}</span></span>`
+    : `<span class="logoitem" data-logo="nmp"><img src="${LOGOS_UI.nmp}" alt="Znak Nujna medicinska pomoč Slovenija" width="40" height="40"><span class="lf" hidden>${alt}</span></span>`;
+};
 const logoBar = cls => `<div class="logobar ${cls || ''}">${logoItem('zd')}<i></i>${logoItem('nmp')}</div>`;
 document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG' && t.closest && t.closest('.logoitem')){ t.hidden = true; const f = t.nextElementSibling; if (f) f.hidden = false; } }, true);
 
@@ -354,10 +366,10 @@ function dutyHTML(date){
   const chips = S.staff.map(s => `<button type="button" class="chip toggle" data-act="toggleStaff" data-id="${s.id}" aria-pressed="${onNames.has(s.name)}">${esc(s.name)}${s.team === 'NN' ? ' · NN' : ''}${s.izm ? ' · ' + esc(s.izm) : ''}</button>`).join('');
   const otOpts = [[0, 'Nadure: brez'], [30, 'Nadure do 30 min'], [60, 'Nadure do 1 h'], [120, 'Nadure do 2 h'], [180, 'Nadure do 3 h'], [240, 'Nadure do 4 h']];
   const items = duty.map((d, i) => { const st = staffOfDuty(d), vn = d.vehicleId && vehById(d.vehicleId), sum = ['Izmena' + (d.izm ? ' ' + d.izm : '') + (d.from ? ' ' + d.from + (d.to ? '–' + d.to : '') : ''), vn ? vn.name : '', +d.ot ? 'nadure' : ''].filter(Boolean).join(' · '); return `<div class="duty-item" data-di="${i}">
-      <div class="dn">${esc(d.name)}</div><button type="button" class="icon-btn" data-act="rmDuty" data-i="${i}" aria-label="Odstrani ${esc(d.name)}">${IC.x}</button>
+      <div class="dn">${esc(d.name)} <span class="chip">${esc(CREW_DAY_ROLES[d.role] || 'Voznik')}</span></div><button type="button" class="icon-btn" data-act="rmDuty" data-i="${i}" aria-label="Odstrani ${esc(d.name)}">${IC.x}</button>
       <div class="dsel">
         <select data-duty="team" aria-label="Ekipa"><option value="redna" ${d.team==='redna'?'selected':''}>Redna ekipa</option><option value="NN" ${d.team==='NN'?'selected':''}>NN ekipa</option><option value="pripravljenost" ${d.team==='pripravljenost'?'selected':''}>Pripravljenost</option></select>
-        <select data-duty="role" aria-label="Vloga"><option value="voznik" ${!['spremljevalec','student','dijak'].includes(d.role)?'selected':''}>Voznik</option><option value="spremljevalec" ${d.role==='spremljevalec'?'selected':''}>Spremljevalec</option><option value="student" ${d.role==='student'?'selected':''}>Študent</option><option value="dijak" ${d.role==='dijak'?'selected':''}>Dijak</option></select>
+        <select data-duty="role" aria-label="Vloga danes" title="Kdo je ta dan voznik in kdo spremljevalec. V aplikaciji se prikaže izbrana vloga."><option value="voznik" ${!['spremljevalec','student','dijak'].includes(d.role)?'selected':''}>Voznik</option><option value="spremljevalec" ${d.role==='spremljevalec'?'selected':''}>Spremljevalec</option><option value="student" ${d.role==='student'?'selected':''}>Študent</option><option value="dijak" ${d.role==='dijak'?'selected':''}>Dijak</option></select>
       </div>
       <div class="izm" role="group" aria-label="Izmena"><span class="mini">Izmena</span>${[{ id:'', dia:'' }, ...(S.shifts || [])].map(x => `<button type="button" class="chip toggle" data-act="setIzm" data-i="${i}" data-v="${esc(x.id)}" aria-pressed="${(d.izm || '') === x.id}" title="${esc(x.id ? shiftLabel(x) : 'Brez izmene: ni dializne izmene, ure po začetku in koncu spodaj')}">${esc(x.id || 'brez')}</button>`).join('')}</div>
       <details class="more"><summary>${esc(sum)}</summary><div class="dsel">
@@ -368,13 +380,13 @@ function dutyHTML(date){
       </div></details></div>`; }).join('');
   return `<div class="card card-pad stack" style="gap:12px">
     <div class="card-head" style="margin:0"><h3>Zaposleni na delu</h3><span class="chip mono">${duty.length}</span></div>
-    ${chips ? `<div class="row" style="gap:6px">${chips}</div>` : '<div class="hint">Seznam zaposlenih dodaš v Nastavitve → Zaposleni ali kar spodaj.</div>'}
+    ${chips ? `<div class="row" style="gap:6px">${chips}</div><p class="hint" style="margin:0">Klikni ime, da ga dodaš na delo. Vlogo za ta dan (voznik ali spremljevalec) izbereš pri osebi spodaj — račun ni vezan na eno vlogo.</p>` : '<div class="hint">Seznam zaposlenih dodaš v Nastavitve → Zaposleni ali kar spodaj.</div>'}
     ${items || '<div class="empty-state" style="padding:14px">Še nihče ni vpisan za ta dan.</div>'}
     <form class="row" data-form="addDuty" style="flex-wrap:nowrap"><input type="text" name="name" placeholder="Ime novega zaposlenega" list="staffList" aria-label="Ime zaposlenega" autocomplete="off"><select name="izm" style="width:auto" aria-label="Izmena novega zaposlenega"><option value="">Izmena</option>${(S.shifts || []).map(x => `<option value="${esc(x.id)}">${esc(shiftLabel(x))}</option>`).join('')}</select><button class="btn primary" type="submit">Dodaj</button></form>
     <label class="check"><input type="checkbox" data-act="daySplit" ${S.dayRules[date] && S.dayRules[date].split ? 'checked' : ''}> Ekipa se razdeli na 2 voznika (vsak v svojem vozilu)</label>
     ${S.settings.relay !== 'off' ? `<label class="check" title="Pacient ostane pri ustanovi, po pregledu ga odpelje druga posadka. Samodejno se nikoli ne uporabi."><input type="checkbox" data-act="dayRelay" ${S.dayRules[date] && S.dayRules[date].relay ? 'checked' : ''}> Predaja pacientov med posadkama (ročno za ta dan)</label>` : ''}
     <div class="row"><button type="button" class="btn sm" data-act="copyDuty">${IC.copy} Kopiraj osebje od prejšnjega dne</button></div>
-    <details class="hintdet"><summary>Pravila ekip</summary><p class="hint">NN ekipa ima 2 reševalca: voznik in spremljevalec (samodejno). Leže pacient vedno potrebuje voznika + spremljevalca in vozilo z nosili. Študent in dijak sta dodatna pomočnika. Posadka dialize lahko po koncu dialize prevaža tudi sede paciente.</p></details>
+          <details class="hintdet"><summary>Pravila ekip</summary><p class="hint">Vloga ni vezana na račun: isti račun je lahko en dan voznik, drugi dan spremljevalec. Tu izbrana vloga se pokaže v njegovi aplikaciji in določi, kdo vozi. NN ekipa ima 2 reševalca: voznik in spremljevalec (samodejno). Leže pacient vedno potrebuje voznika + spremljevalca in vozilo z nosili. Študent in dijak sta dodatna pomočnika. Posadka dialize lahko po koncu dialize prevaža tudi sede paciente.</p></details>
   </div>`;
 }
 function vehiclesHTML(date){

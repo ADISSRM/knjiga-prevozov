@@ -1,5 +1,5 @@
-/* Žig različice: 01644df3f1 (sestavljeno z build-app.js) */
-window.KP_BUILD = '01644df3f1';
+/* Žig različice: f423c15216 (sestavljeno z build-app.js) */
+window.KP_BUILD = 'f423c15216';
 'use strict';
 /* =====================================================================
    PODATKI: naselja Občine Brežice, ustanove, privzete nastavitve
@@ -5076,6 +5076,16 @@ const TITLES = {
 const LOGOS = { zd:{ label:'ZD Brežice', file:'logos/zd-band.png' }, nmp:{ label:'NMP', file:'logos/nmp-mark.png' } };
 const logoSrc = k => store.get('kp.logo.' + k) || LOGOS[k].file;   // če datoteke ni, se prikaže besedilo (glej poslušalec napake spodaj)
 const logoItem = k => { const src = logoSrc(k), l = LOGOS[k]; return `<span class="logoitem" data-logo="${k}">${src ? `<img src="${esc(src)}" alt="${esc(l.label)}">` : ''}<span class="lf" ${src ? 'hidden' : ''}>${esc(l.label)}</span></span>`; };
+/* Logotipa v zgornji vrstici in na prijavi (samo zaslon; tisk uporablja LOGOS zgoraj): izvirni datoteki v pravih razmerjih (ZD 148 × 42, NMP 40 px).
+   V temni temi ZD dobi svetlo besedilo (logos/zd-ui-temno.png); če sta logotipa zamenjana v Nastavitve → Logotipi, se prikažeta ta dva na beli podlagi. */
+const LOGOS_UI = { zd:'logos/zd-ui.png', zdDark:'logos/zd-ui-temno.png', nmp:'logos/nmp-ui.png' };
+const logoUI = k => {
+  if (store.get('kp.logo.' + k)) return logoItem(k).replace('class="logoitem"', 'class="logoitem custom"');
+  const alt = esc(LOGOS[k].label);
+  return k === 'zd'
+    ? `<span class="logoitem" data-logo="zd"><img class="zd-l" src="${LOGOS_UI.zd}" alt="Zdravstveni dom Brežice" width="148" height="42"><img class="zd-d" src="${LOGOS_UI.zdDark}" alt="" width="148" height="42" aria-hidden="true"><span class="lf" hidden>${alt}</span></span>`
+    : `<span class="logoitem" data-logo="nmp"><img src="${LOGOS_UI.nmp}" alt="Znak Nujna medicinska pomoč Slovenija" width="40" height="40"><span class="lf" hidden>${alt}</span></span>`;
+};
 const logoBar = cls => `<div class="logobar ${cls || ''}">${logoItem('zd')}<i></i>${logoItem('nmp')}</div>`;
 document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG' && t.closest && t.closest('.logoitem')){ t.hidden = true; const f = t.nextElementSibling; if (f) f.hidden = false; } }, true);
 
@@ -9104,12 +9114,10 @@ let CREWS_PIN = [];
 const isStaffRole = () => !!(ME && (ME.role === 'skrbnik' || ME.role === 'dispecer'));
 const STAFF_VIEWS = ['knjiga', 'dan', 'dispecer', 'zivo', 'pacienti', 'posebnosti', 'nastavitve'];
 const logoInner = () => `${logoItem('zd')}<i></i>${logoItem('nmp')}`;
-/* Pas na prijavi in na vrhu vsake strani na telefonu ima oba logotipa; v stranski vrstici je ZD
-   čez širino pasu, znak NMP pa stoji ob imenu aplikacije. */
+/* Oba logotipa stojita levo v zgornji vrstici (na prijavi in v aplikaciji), neposredno na podlagi vrstice. */
 function fillLogos(){
-  ['authLogos', 'pageLogos'].forEach(id => { const el = $('#' + id); if (el) el.innerHTML = logoInner(); });
-  const rail = $('#railLogos'); if (rail) rail.innerHTML = logoItem('zd');
-  ['railNmp', 'authNmp'].forEach(id => { const el = $('#' + id); if (el) el.innerHTML = logoItem('nmp'); });
+  ['railLogos', 'authZd'].forEach(id => { const el = $('#' + id); if (el) el.innerHTML = logoUI('zd'); });
+  ['railNmp', 'authNmp'].forEach(id => { const el = $('#' + id); if (el) el.innerHTML = logoUI('nmp'); });
 }
 
 function render(){
@@ -9835,12 +9843,13 @@ async function logout(msg = ''){
 }
 document.addEventListener('click', e => {
   if (e.target.closest('#logoutBtn')) logout();
-  if (e.target.closest('#themeBtn')){ const cur = store.get('kp.theme') || 'auto'; const nx = { auto:'dark', dark:'light', light:'auto' }[cur]; store.set('kp.theme', nx); applyTheme(true); }
+  if (e.target.closest('.themebtn')){ const cur = store.get('kp.theme') || 'auto'; const nx = { auto:'dark', dark:'light', light:'auto' }[cur]; store.set('kp.theme', nx); applyTheme(true); }
 });
 function applyTheme(force){
   const t = store.get('kp.theme');
   if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; else if (force) delete document.documentElement.dataset.theme;
-  const b = $('#themeBtn'); if (b) b.textContent = 'Tema: ' + ({ dark:'temna', light:'svetla' }[t] || 'samodejno');
+  const lbl = 'Tema: ' + ({ dark:'temna', light:'svetla' }[t] || 'samodejno') + ' (pritisni za zamenjavo)';
+  document.querySelectorAll('.themebtn').forEach(b => { b.setAttribute('aria-label', lbl); b.title = lbl; });
 }
 
 /* ---------- Web Push (iPhone in namizni brskalnik) ----------

@@ -12,6 +12,8 @@ BUILD=$(cat .build-id 2>/dev/null || date +%s)
 sed "s/const CACHE = 'kp-shell-[^']*'/const CACHE = 'kp-shell-$BUILD'/" sw.js > dist-site/sw.js   # ime predpomnilnika se ob vsaki gradnji spremeni (obvestilo o novi različici)
 cp icon-32.png icon-192.png icon-512.png icon-maskable-512.png apple-touch-icon.png dist-site/icons/
 cp zd-brezice.png nmp.png zd-band.png nmp-mark.png dist-site/logos/
+cp logos/zd-ui.png logos/zd-ui-temno.png logos/nmp-ui.png dist-site/logos/   # logotipa v zgornji vrstici (svetla in temna tema)
+mkdir -p dist-site/fonts && cp fonts/Figtree.woff2 fonts/OFL.txt dist-site/fonts/   # pisava Figtree (SIL OFL), lastna – CSP dovoli samo pisave s te strani
 cp ocr.html ocr.js dist-site/ocr/
 if [ -f naslovi.json ]; then cp naslovi.json dist-site/; fi
 if [ -f gurs.json ]; then cp gurs.json dist-site/; fi
